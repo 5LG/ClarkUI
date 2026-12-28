@@ -1,4 +1,4 @@
--- Clark UI 3.0 | Standalone Luau UI
+-- Clark UI 3.1 | Standalone Luau UI
 -- Load with loadstring(source)() or use as a ModuleScript.
 -- Local configuration files use optional host-provided filesystem functions.
 -- No networking, external libraries, or server script required for local storage.
@@ -9,7 +9,7 @@ local Http = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
 local GuiService = game:GetService("GuiService")
 
-local Library = { Version = "3.0.0", Windows = {}, Themes = {} }
+local Library = { Version = "3.1.0", Windows = {}, Themes = {} }
 Library.Themes.Dark = {
     Background = Color3.fromRGB(16,16,22), Sidebar = Color3.fromRGB(21,20,29),
     Panel = Color3.fromRGB(27,26,36), Control = Color3.fromRGB(38,36,49),
@@ -167,6 +167,9 @@ function Window:SetToggleKey(value)
 end
 function Window:SetTitle(value)
     self.Title.Text=tostring(value)
+end
+function Window:GetGuiLayer()
+    return self.GuiLayer,self.GuiLayerWarning
 end
 function Window:SetDisplayOrder(value)
     if type(value)~="number" then return false end
@@ -1083,21 +1086,48 @@ function Library:CreateWindow(o)
         player=Players.LocalPlayer
     end
     local playerGui=player:WaitForChild("PlayerGui")
+    -- A host may expose its own local GUI container. Otherwise use PlayerGui.
+    -- No changes to Roblox's native menus, and no server-side UI.
+    local requestedLayer=o.GuiLayer or "Auto"
+    assert(requestedLayer=="Auto" or requestedLayer=="Host" or requestedLayer=="PlayerGui","GuiLayer must be Auto, Host or PlayerGui")
     local parent=playerGui
-    if o.Parent and (o.Parent==playerGui or o.Parent:IsDescendantOf(playerGui)) then parent=o.Parent end
-    local gui=new("ScreenGui",parent,{Name="ClarkUI",ResetOnSpawn=false,IgnoreGuiInset=false,DisplayOrder=math.clamp(tonumber(o.DisplayOrder) or 10000,0,100000),ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+    w.GuiLayer="PlayerGui"
+    if o.Parent and typeof(o.Parent)=="Instance" and (o.Parent==playerGui or o.Parent:IsDescendantOf(playerGui)) then
+        parent=o.Parent
+    elseif requestedLayer~="PlayerGui" and type(gethui)=="function" then
+        local ok,host=pcall(gethui)
+        if ok and typeof(host)=="Instance" and host~=playerGui and not host:IsDescendantOf(playerGui) then
+            parent=host
+            w.GuiLayer="Host"
+        else
+            w.GuiLayerWarning="Host GUI container unavailable"
+        end
+    elseif requestedLayer=="Host" then
+        w.GuiLayerWarning="Host GUI container unavailable"
+    end
+    local gui=new("ScreenGui",nil,{Name="ClarkUI",ResetOnSpawn=false,IgnoreGuiInset=false,DisplayOrder=math.clamp(tonumber(o.DisplayOrder) or 10000,0,100000),ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+    local mounted=pcall(function() gui.Parent=parent end)
+    if not mounted then
+        gui.Parent=playerGui
+        w.GuiLayer="PlayerGui"
+        w.GuiLayerWarning="Requested GUI container could not be used"
+    end
     w.Gui=gui
     w.DisplayOrder=gui.DisplayOrder
     w.MenuKey=keyName(o.ToggleKey) or "K"
     if w.MenuKey=="Escape" then w.MenuKey="K" end
     w.KeepOpenOnEscape=o.KeepOpenOnEscape~=false
     if w.KeepOpenOnEscape then
-        -- Keep the local ScreenGui alive and above experience GUIs.
-        -- Roblox's own system menu is a different layer and is never modified.
+        -- Preserve visibility while Roblox opens/closes its system menu.
+        w.PauseMenuOpen=false
+        local ok,isOpen=pcall(function() return GuiService.MenuIsOpen end)
+        if ok then w.PauseMenuOpen=isOpen==true end
         w:_connect(GuiService.MenuOpened,function()
+            w.PauseMenuOpen=true
             if not w.Destroyed then gui.Enabled=true; gui.DisplayOrder=w.DisplayOrder end
         end)
         w:_connect(GuiService.MenuClosed,function()
+            w.PauseMenuOpen=false
             if not w.Destroyed then gui.Enabled=true; gui.DisplayOrder=w.DisplayOrder end
         end)
     end
@@ -1140,7 +1170,8 @@ function Library:CreateWindow(o)
             task.defer(function() w.CaptureConsumed=false end)
             return
         end
-        if not processed and not UIS:GetFocusedTextBox() and i.KeyCode.Name==w.MenuKey then w:Toggle() end
+        local canToggle=not processed or (w.GuiLayer=="Host" and w.PauseMenuOpen)
+        if canToggle and not UIS:GetFocusedTextBox() and i.UserInputType==Enum.UserInputType.Keyboard and i.KeyCode.Name==w.MenuKey then w:Toggle() end
     end)
     local function resize()
         local camera=Workspace.CurrentCamera
@@ -1200,6 +1231,9 @@ function Library:CreateWindow(o)
     end)
     table.insert(self.Windows,w)
     table.insert(w.Refreshers,function() if w.ActiveTab then for _,t in ipairs(w.Tabs) do t.Button.BackgroundColor3=t==w.ActiveTab and w.Theme.Control or w.Theme.Sidebar; t.Button.TextColor3=t==w.ActiveTab and w.Theme.Accent or w.Theme.Muted end end end)
+    if w.GuiLayerWarning and requestedLayer=="Host" then
+        w:Notify({Title="GUI layer",Content=w.GuiLayerWarning.."; using PlayerGui",Duration=4})
+    end
     if storageWarning then
         w:Notify({Title="Config storage",Content=storageWarning.."; using session memory",Duration=5})
     end
