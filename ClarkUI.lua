@@ -1,4 +1,4 @@
--- Clark UI 3.1 | Standalone Luau UI
+-- Clark UI 3.2 | Standalone Luau UI
 -- Load with loadstring(source)() or use as a ModuleScript.
 -- Local configuration files use optional host-provided filesystem functions.
 -- No networking, external libraries, or server script required for local storage.
@@ -9,7 +9,7 @@ local Http = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
 local GuiService = game:GetService("GuiService")
 
-local Library = { Version = "3.1.0", Windows = {}, Themes = {} }
+local Library = { Version = "3.2.0", Windows = {}, Themes = {} }
 Library.Themes.Dark = {
     Background = Color3.fromRGB(16,16,22), Sidebar = Color3.fromRGB(21,20,29),
     Panel = Color3.fromRGB(27,26,36), Control = Color3.fromRGB(38,36,49),
@@ -162,8 +162,14 @@ function Window:SetToggleKey(value)
     local key=keyName(value)
     if not key or key=="Escape" then return false,"Invalid menu key (Escape reserved)" end
     self.MenuKey=key
-    if self.Floating then self.Floating.Text=key end
     return true
+end
+function Window:SetFloatingButton(value)
+    self.FloatingRequested=value==true
+    if self.Floating then
+        self.Floating.Visible=self.FloatingRequested and self.IsMobile
+    end
+    return self.IsMobile
 end
 function Window:SetTitle(value)
     self.Title.Text=tostring(value)
@@ -897,7 +903,9 @@ function Window:CreateSettingsTab(name)
         local theme=table.clone(self.Theme);theme.Accent=value;self:SetTheme(theme)
     end})
     tab:CreateKeybind({Name="Menu key",CurrentKeybind=self.MenuKey,ChangedCallback=function(value) self:SetToggleKey(value) end})
-    tab:CreateToggle({Name="Floating button",CurrentValue=self.Floating.Visible,Callback=function(value) self.Floating.Visible=value end})
+    if self.IsMobile then
+        tab:CreateToggle({Name="Floating button",CurrentValue=self.Floating.Visible,Callback=function(value) self:SetFloatingButton(value) end})
+    end
     tab:CreateButton({Name="Hide menu",Callback=function() self:Hide() end})
     return tab
 end
@@ -1157,12 +1165,15 @@ function Library:CreateWindow(o)
         w.ActiveTab:_reflow()
     end)
     local floating=w:_button(gui,"UI",{AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,8,1,-8),Size=UDim2.fromOffset(48,44)},"Accent")
-    floating.ZIndex=10; floating.Visible=o.FloatingButton~=false
+    floating.ZIndex=10
+    -- Touch-only clients get the floating control. Desktop clients use the menu hotkey.
+    w.IsMobile=UIS.TouchEnabled==true and UIS.KeyboardEnabled~=true
+    w.Floating=floating
+    w:SetFloatingButton(o.FloatingButton~=false)
     w:_connect(floating.Activated,function() w:Toggle() end)
     w.Notices=w:_box(gui,nil,{AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-12,1,-12),Size=UDim2.fromOffset(260,240)})
     local nl=layout(w.Notices,6); nl.VerticalAlignment=Enum.VerticalAlignment.Bottom
-    w.Floating=floating
-    floating.Text=w.MenuKey
+    floating.Text="UI"
     w:_connect(UIS.InputBegan,function(i,processed)
         if w.Capture and i.UserInputType==Enum.UserInputType.Keyboard and i.KeyCode~=Enum.KeyCode.Unknown then
             w.CaptureConsumed=true
