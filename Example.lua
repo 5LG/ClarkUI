@@ -1,4 +1,4 @@
--- Clark UI 3.3 | English standalone example.
+-- Clark UI 3.4 | English standalone example.
 -- Place ClarkUI.lua in your runtime's workspace folder, then run this script.
 -- Or host your own copy and change the loader to:
 -- local Library = loadstring(game:HttpGet("YOUR_RAW_FILE_URL"))()
@@ -19,6 +19,8 @@ local Window = Library:CreateWindow({
     Name = "Clark HUB",
     Theme = "Dark",
     Language = "en",
+    Tooltips = true,
+    TooltipDelay = 0.35,
     Animations = true,
     AnimationDuration = 0.14,
     FloatingDraggable = true,
@@ -59,15 +61,15 @@ local General=Tab:CreateSection({Name="General",Collapsible=true})
 local status=Tab:CreateLabel("Status: Ready")
 
 local Enabled=Tab:CreateToggle({
-    Name="Enabled", CurrentValue=false, Flag="Enabled",
+    Name="Enabled", Description="Turns the sample feature on or off.", CurrentValue=false, Flag="Enabled",
     Callback=function(v) status:Set("Status: "..(v and "Enabled" or "Disabled")) end,
 })
 local Intensity=Tab:CreateSlider({
-    Name="Intensity", Range={0,100}, Increment=1, Suffix="%",
+    Name="Intensity", Tooltip="Adjust the intensity from 0 to 100 percent.", Range={0,100}, Increment=1, Suffix="%",
     CurrentValue=50, Flag="Intensity", Callback=function(v) print("Intensity:",v) end,
 })
 local Mode=Tab:CreateDropdown({
-    Name="Mode", Options={"Default","Advanced","Custom"},
+    Name="Mode", Description="Choose a sample operating mode.", Options={"Default","Advanced","Custom"},
     CurrentOption="Default", Flag="Mode", Callback=function(v) print(v) end,
 })
 local Categories=Tab:CreateDropdown({
@@ -223,3 +225,10 @@ end
 -- Library:LoadConfiguration()
 -- Library:SetAutoSave(false)
 -- Library:Destroy()
+
+-- Dynamic descriptions:
+-- Enabled:SetDescription("New description")
+-- Intensity:SetTooltip("Updated tooltip")
+-- Enabled:ShowDescription()
+-- Enabled:SetDescription(nil) -- remove
+-- Window:SetTooltips(false)
