@@ -1,4 +1,4 @@
--- Clark UI 3.3.1 | Standalone Luau UI
+-- Clark UI 3.4 | Standalone Luau UI
 -- Load with loadstring(source)() or use as a ModuleScript.
 -- Local configuration files use optional host-provided filesystem functions.
 -- No networking, external libraries, or server script required for local storage.
@@ -8,8 +8,9 @@ local Tween = game:GetService("TweenService")
 local Http = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
 local GuiService = game:GetService("GuiService")
+local TextService = game:GetService("TextService")
 
-local Library = { Version = "3.3.1", Windows = {}, Themes = {} }
+local Library = { Version = "3.4.0", Windows = {}, Themes = {} }
 Library.Themes.Dark = {
     Background = Color3.fromRGB(16,16,22), Sidebar = Color3.fromRGB(21,20,29),
     Panel = Color3.fromRGB(27,26,36), Control = Color3.fromRGB(38,36,49),
@@ -52,7 +53,7 @@ Library.Translations={
         ["Config unavailable"]="الإعدادات غير متاحة",["Config storage"]="تخزين الإعدادات",
         ["Configuration saving is disabled"]="حفظ الإعدادات معطّل",
         ["Save, load or share your UI preferences. Profile names: letters, numbers, _ or -."]="احفظ إعداداتك أو حمّلها أو شاركها. استخدم حروفًا إنجليزية أو أرقامًا في اسم الملف.",
-        ["Done"]="تم",["Failed"]="فشلت العملية",["Saved"]="تم الحفظ",
+        ["Details"]="التفاصيل",["Description"]="الوصف",["Close"]="إغلاق",["Done"]="تم",["Failed"]="فشلت العملية",["Saved"]="تم الحفظ",
         ["Saved locally"]="تم الحفظ محليًا",["Session only"]="داخل الجلسة فقط",
         ["Local file"]="ملف محلي",["Custom adapter"]="تخزين مخصص",
         ["Press a key..."]="اضغط مفتاحًا...",["Locked"]="مقفل",["Loading"]="جارٍ التحميل",
@@ -205,11 +206,81 @@ function Window:Notify(options)
     end
     task.delay(math.clamp(tonumber(options.Duration) or 3,1,30),function() if f.Parent then f:Destroy() end end)
 end
+-- One reusable tooltip per window. Local UI only; descriptions never enter config storage.
+function Window:_hideTooltip(owner)
+    if owner and self.TooltipOwner~=owner and self.TooltipPending~=owner then return end
+    self.TooltipRevision=(self.TooltipRevision or 0)+1
+    self.TooltipOwner=nil
+    self.TooltipPending=nil
+    if self.TooltipPopup then self.TooltipPopup.Visible=false end
+end
+function Window:_showTooltip(owner,anchor)
+    if self.Destroyed or not self:IsVisible() or self.GateLocked or not self.TooltipsEnabled
+        or owner.Destroyed or not owner.Description or not owner.Frame.Visible
+        or self.ActiveTab~=owner.TooltipTab or not anchor.Parent then return false end
+    self:_hideTooltip()
+    self.TooltipOwner=owner
+    if not self.TooltipPopup then
+        local popup=self:_box(self.Gui,"Panel",{Name="ClarkDescription",Visible=false,ZIndex=100,Active=true})
+        corner(popup,9)
+        local stroke=new("UIStroke",popup,{Thickness=1});self:_track(stroke,"Color","Border")
+        self.TooltipPopup=popup
+        self.TooltipTitle=self:_text(popup,"Description",12,"Accent",{Position=UDim2.fromOffset(10,5),Size=UDim2.new(1,-48,0,22),ZIndex=101})
+        self.TooltipLabel=self:_text(popup,"",13,"Text",{Position=UDim2.fromOffset(10,31),Size=UDim2.new(1,-20,1,-39),TextWrapped=true,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top,ZIndex=101})
+        self.TooltipClose=self:_button(popup,"×",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-5,0,4),Size=UDim2.fromOffset(29,24),ZIndex=102})
+        self:_connect(self.TooltipClose.Activated,function() self:_hideTooltip() end)
+    end
+    local viewport=self.Gui.AbsoluteSize
+    if not viewport or viewport.X<100 or viewport.Y<100 then
+        viewport=Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(800,600)
+    end
+    local text=self:Translate(owner.Description)
+    local width=math.max(80,math.min(300,viewport.X-16))
+    local calculatedHeight=62
+    local ok,bounds=pcall(function()
+        return TextService:GetTextSize(text,13,Enum.Font.GothamMedium,Vector2.new(width-20,10000))
+    end)
+    if ok then calculatedHeight=bounds.Y+45 end
+    local height=math.max(60,math.min(calculatedHeight,viewport.Y-16,210))
+    self.TooltipLabel.Text=text
+    self.TooltipLabel.TextTruncate=calculatedHeight>height and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None
+    self.TooltipClose.Visible=self.IsMobile
+    local screenOrigin=self.Gui.AbsolutePosition or Vector2.new(0,0)
+    local ax=anchor.AbsolutePosition.X-screenOrigin.X
+    local ay=anchor.AbsolutePosition.Y-screenOrigin.Y
+    local x=self.RTL and ax+anchor.AbsoluteSize.X-width or ax
+    local y=ay+anchor.AbsoluteSize.Y+5
+    if y+height>viewport.Y-8 then y=ay-height-5 end
+    self.TooltipPopup.Size=UDim2.fromOffset(width,height)
+    self.TooltipPopup.Position=UDim2.fromOffset(math.clamp(x,8,math.max(8,viewport.X-width-8)),math.clamp(y,8,math.max(8,viewport.Y-height-8)))
+    self.TooltipPopup.Visible=true
+    return true
+end
+function Window:_queueTooltip(owner,anchor)
+    if not self.TooltipsEnabled then return end
+    self:_hideTooltip()
+    self.TooltipPending=owner
+    local revision=self.TooltipRevision
+    task.delay(self.TooltipDelay,function()
+        if not self.Destroyed and self.TooltipRevision==revision and self.TooltipPending==owner then self:_showTooltip(owner,anchor) end
+    end)
+end
+function Window:SetTooltips(value)
+    self.TooltipsEnabled=value~=false
+    if not self.TooltipsEnabled then self:_hideTooltip() end
+    for _,tab in ipairs(self.Tabs) do
+        for _,entry in ipairs(tab.Rows) do
+            local control=entry.Handle
+            if control and control.DescriptionFooter then control.DescriptionFooter.Visible=self.TooltipsEnabled and control.Description~=nil end
+        end
+    end
+end
 function Window:SetVisible(value)
     if self.Destroyed then return end
     local visible=not not value
     if visible==self.MenuVisible then return end
     self.MenuVisible=visible
+    if not visible then self:_hideTooltip() end
     self.VisibilityRevision=(self.VisibilityRevision or 0)+1
     local rev=self.VisibilityRevision
     if self.VisibilityTween then pcall(function() self.VisibilityTween:Cancel() end) end
@@ -613,6 +684,7 @@ function Window:Initialize()
 end
 
 function Window:_select(tab)
+    self:_hideTooltip()
     self.ActiveTab=tab
     for _,t in ipairs(self.Tabs) do
         t.Page.Visible=t==tab
@@ -624,6 +696,7 @@ function Window:_select(tab)
     tab:_reflow()
 end
 function Tab:_reflow()
+    if self.Window.ActiveTab==self then self.Window:_hideTooltip() end
     local query=self.Window.ActiveTab==self and self.Window.Search.Text:lower() or ""
     for i,entry in ipairs(self.Rows) do
         entry.Frame.LayoutOrder=i
@@ -642,6 +715,7 @@ function Window:CreateTab(name,icon)
     pad(t.Page,4); layout(t.Page,8)
     table.insert(self.Tabs,t)
     self:_connect(t.Button.Activated,function() self:_select(t) end)
+    self:_connect(t.Page:GetPropertyChangedSignal("CanvasPosition"),function() if self.ActiveTab==t then self:_hideTooltip() end end)
     if not self.ActiveTab then self:_select(t) end
     return t
 end
@@ -1108,6 +1182,47 @@ local function decorate(tab,c,entry,options,connections,refreshers)
     c.Destroyed=false
     c._entry=entry
     local lock=w:_button(frame,"Locked",{Size=UDim2.fromScale(1,1),ZIndex=40,BackgroundTransparency=0.16,Visible=false},"Panel")
+    c.TooltipTab=tab
+    local infoButton,footer,hoverConnected
+    local function trackDescriptionConnection(signal,callback)
+        local connection=w:_connect(signal,callback)
+        table.insert(connections,connection)
+    end
+    function c:GetDescription() return self.Description end
+    function c:ShowDescription()
+        return w:_showTooltip(self,infoButton or frame)
+    end
+    function c:HideDescription() w:_hideTooltip(self) end
+    function c:SetDescription(value)
+        if self.Destroyed then return false end
+        if value~=nil and value~=false and type(value)~="string" then return false end
+        self.Description=type(value)=="string" and value:match("%S") and value or nil
+        w:_hideTooltip(self)
+        if self.Description and not hoverConnected and not w.IsMobile then
+            hoverConnected=true
+            trackDescriptionConnection(frame.MouseEnter,function() if self.Description then w:_queueTooltip(self,frame) end end)
+            trackDescriptionConnection(frame.MouseLeave,function() w:_hideTooltip(self) end)
+        end
+        if self.Description and w.IsMobile and not footer then
+            -- A separate footer gives the info button its own touch target.
+            -- This avoids covering toggles, dropdowns and slider thumbs.
+            local wrapper=w:_box(tab.Page,nil,{Name="DescribedElement",Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,LayoutOrder=frame.LayoutOrder})
+            layout(wrapper,2)
+            frame.Parent=wrapper;frame.LayoutOrder=1
+            footer=w:_box(wrapper,nil,{Size=UDim2.new(1,-3,0,30),LayoutOrder=2})
+            infoButton=w:_button(footer,"ⓘ  "..w:Translate("Details"),{Size=UDim2.fromOffset(106,28),Position=w.RTL and UDim2.new(1,-106,0,0) or UDim2.fromOffset(0,0)},"Control")
+            entry.Frame=wrapper
+            self.Frame=wrapper
+            self.DescriptionFooter=footer
+            trackDescriptionConnection(infoButton.Activated,function()
+                if w.TooltipOwner==self then w:_hideTooltip(self) else self:ShowDescription() end
+            end)
+        end
+        if footer then footer.Visible=self.Description~=nil and w.TooltipsEnabled end
+        tab:_reflow()
+        return true
+    end
+    c.SetTooltip=c.SetDescription
     function c:Lock(message)
         self.Locked=true
         lock.Text=w:Translate(message or "Locked")
@@ -1135,6 +1250,7 @@ local function decorate(tab,c,entry,options,connections,refreshers)
     function c:Destroy()
         if self.Destroyed then return end
         self.Destroyed=true
+        w:_hideTooltip(self)
         if self.Release then self.Release() end
         if self.Cleanup then safe(self.Cleanup) end
         for _,connection in ipairs(self.CustomConnections or {}) do connection:Disconnect() end
@@ -1151,12 +1267,14 @@ local function decorate(tab,c,entry,options,connections,refreshers)
             if tab.ActiveSection==self.Section then tab.ActiveSection=nil end
             for _,other in ipairs(tab.Rows) do if other.Section==self.Section then other.Section=nil end end
         end
-        frame:Destroy();tab:_reflow()
+        entry.Frame:Destroy();tab:_reflow()
         self.Page=nil
     end
     if type(options)=="table" then
         if options.Visible==false then c:Hide() end
         if options.Locked==true then c:Lock(options.LockReason) end
+        local description=options.Description or options.Tooltip
+        if type(description)=="string" then c:SetDescription(description) end
     end
     entry.Handle=c
     tab:_reflow()
@@ -1208,6 +1326,7 @@ function Library:CreateWindow(o)
     local w=setmetatable({Language=language,RTL=o.RTL==true or (o.RTL~=false and language=="ar"),
         Translations=type(o.Translations)=="table" and o.Translations or {},
         Animations=o.Animations~=false,AnimationDuration=math.clamp(tonumber(o.AnimationDuration) or 0.14,0.05,0.3),
+        TooltipsEnabled=o.Tooltips~=false,TooltipDelay=math.clamp(tonumber(o.TooltipDelay) or 0.35,0,2),
         MenuVisible=true,VisibilityRevision=0,Config=config,AutoSave=config.AutoSave~=false,AutoLoad=config.AutoLoad~=false,ActiveProfile=initialProfile,
         Profiles={},Flags={},Connections={},Styled={},Refreshers={},Tabs={},SaveRevision=0,Theme=table.clone(self.Themes.Dark),StorageWarning=storageWarning},Window)
     if type(o.Theme)=="string" and self.Themes[o.Theme] then w.Theme=table.clone(self.Themes[o.Theme]) end
@@ -1400,6 +1519,7 @@ function Library:CreateWindow(o)
         w.Notices.Size=UDim2.fromOffset(math.min(260,viewport.X-24),240)
         root.Position=UDim2.fromScale(0.5,0.5)
         w:_positionFloating()
+        w:_hideTooltip()
     end
     if Workspace.CurrentCamera then w:_connect(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"),resize) end
     w:_connect(Workspace:GetPropertyChangedSignal("CurrentCamera"),function()
