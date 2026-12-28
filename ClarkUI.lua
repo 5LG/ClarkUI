@@ -1,0 +1,932 @@
+-- Clark UI 2.0 | Standalone Luau UI
+-- Load with loadstring(source)() or use as a ModuleScript.
+-- Local configuration files use optional host-provided filesystem functions.
+-- No networking, external libraries, or server script required for local storage.
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local Tween = game:GetService("TweenService")
+local Http = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
+
+local Library = { Version = "2.0.0", Windows = {}, Themes = {} }
+Library.Themes.Dark = {
+    Background = Color3.fromRGB(16,16,22), Sidebar = Color3.fromRGB(21,20,29),
+    Panel = Color3.fromRGB(27,26,36), Control = Color3.fromRGB(38,36,49),
+    Border = Color3.fromRGB(51,48,67), Accent = Color3.fromRGB(158,117,255),
+    Text = Color3.fromRGB(239,237,247), Muted = Color3.fromRGB(155,150,175),
+}
+Library.Themes.Amethyst = table.clone(Library.Themes.Dark)
+Library.Themes.Amethyst.Accent = Color3.fromRGB(218,126,255)
+local Window, Tab = {}, {}
+Window.__index, Tab.__index = Window, Tab
+local function new(class, parent, props)
+    local obj = Instance.new(class)
+    for k,v in pairs(props or {}) do obj[k] = v end
+    obj.Parent = parent
+    return obj
+end
+local function corner(obj, n) new("UICorner",obj,{CornerRadius=UDim.new(0,n or 8)}) end
+local function pad(obj,n)
+    new("UIPadding",obj,{PaddingTop=UDim.new(0,n),PaddingBottom=UDim.new(0,n),PaddingLeft=UDim.new(0,n),PaddingRight=UDim.new(0,n)})
+end
+local function layout(obj, spacing)
+    return new("UIListLayout",obj,{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,spacing or 8)})
+end
+local function copy(value)
+    if type(value) ~= "table" then return value end
+    local out = {}
+    for k,v in pairs(value) do out[k] = copy(v) end
+    return out
+end
+local function safe(fn,...)
+    if type(fn) ~= "function" then return end
+    local ok,err = pcall(fn,...)
+    if not ok then warn("[ClarkUI] "..tostring(err)) end
+end
+local function validName(name)
+    return type(name) == "string" and #name > 0 and #name <= 32 and name:match("^[%w_%-]+$") ~= nil
+end
+local function keyName(key)
+    if typeof(key) == "EnumItem" then return key.Name end
+    if type(key) == "string" then
+        local ok,item = pcall(function() return Enum.KeyCode[key] end)
+        if ok and item and item ~= Enum.KeyCode.Unknown then return item.Name end
+    end
+    return nil
+end
+local function scrolling(parent, props)
+    local f = new("ScrollingFrame",parent,props)
+    f.BackgroundTransparency = 1
+    f.BorderSizePixel = 0
+    f.ScrollBarThickness = 3
+    f.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    f.CanvasSize = UDim2.new()
+    return f
+end
+function Window:_track(obj, prop, role)
+    obj[prop] = self.Theme[role]
+    table.insert(self.Styled,{obj,prop,role})
+    return obj
+end
+function Window:_box(parent, role, props)
+    local obj = new("Frame",parent,props)
+    obj.BorderSizePixel = 0
+    if role then self:_track(obj,"BackgroundColor3",role) else obj.BackgroundTransparency = 1 end
+    return obj
+end
+function Window:_text(parent, value, size, role, props)
+    local obj = new("TextLabel",parent,{
+        BackgroundTransparency=1, Text=tostring(value or ""), TextSize=size or 13,
+        TextXAlignment=Enum.TextXAlignment.Left, Font=Enum.Font.GothamMedium,
+        TextTruncate=Enum.TextTruncate.AtEnd,
+    })
+    for k,v in pairs(props or {}) do obj[k]=v end
+    return self:_track(obj,"TextColor3",role or "Text")
+end
+function Window:_button(parent, value, props, role)
+    local b = new("TextButton",parent,{
+        Text=tostring(value or ""),TextSize=13,Font=Enum.Font.GothamMedium,
+        BorderSizePixel=0,AutoButtonColor=false,
+    })
+    for k,v in pairs(props or {}) do b[k]=v end
+    self:_track(b,"BackgroundColor3",role or "Control")
+    self:_track(b,"TextColor3","Text")
+    corner(b,7)
+    return b
+end
+function Window:_connect(signal, cb)
+    local c=signal:Connect(cb)
+    table.insert(self.Connections,c)
+    return c
+end
+function Window:_animate(obj, props)
+    Tween:Create(obj,TweenInfo.new(0.15,Enum.EasingStyle.Quad),props):Play()
+end
+function Window:SetTheme(theme)
+    if type(theme)=="string" then theme=Library.Themes[theme] end
+    if type(theme)~="table" then return false end
+    self.Theme=table.clone(Library.Themes.Dark)
+    for k,v in pairs(theme) do if typeof(v)=="Color3" then self.Theme[k]=v end end
+    local live={}
+    for _,s in ipairs(self.Styled) do
+        if s[1].Parent then s[1][s[2]]=self.Theme[s[3]]; table.insert(live,s) end
+    end
+    self.Styled=live
+    for _,refresh in ipairs(self.Refreshers) do safe(refresh) end
+    return true
+end
+function Window:Notify(options)
+    if type(options)=="string" then options={Content=options} end
+    options=options or {}
+    local f=self:_box(self.Notices,"Panel",{Size=UDim2.new(1,0,0,74)})
+    corner(f,9)
+    local stroke=new("UIStroke",f,{Thickness=1}); self:_track(stroke,"Color","Border")
+    self:_text(f,options.Title or "Clark UI",14,"Accent",{Position=UDim2.fromOffset(12,8),Size=UDim2.new(1,-24,0,20)})
+    self:_text(f,options.Content or "",12,"Text",{Position=UDim2.fromOffset(12,30),Size=UDim2.new(1,-24,0,36),TextWrapped=true,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
+    task.delay(math.clamp(tonumber(options.Duration) or 3,1,30),function() if f.Parent then f:Destroy() end end)
+end
+function Window:SetVisible(value)
+    self.Root.Visible=not not value
+end
+function Window:Toggle() self:SetVisible(not self.Root.Visible) end
+function Window:Destroy()
+    if self.Destroyed then return end
+    if self.Config.Enabled and self.ConfigReady and self.AutoSave and self.Dirty then
+        self:SaveConfiguration()
+    end
+    self.Destroyed=true
+    self.SaveRevision=self.SaveRevision+1
+    self.Capture=nil
+    for _,c in ipairs(self.Connections) do c:Disconnect() end
+    self.Gui:Destroy()
+    local i=table.find(Library.Windows,self)
+    if i then table.remove(Library.Windows,i) end
+end
+
+-- Profiles are stored together in one namespaced JSON file.
+-- Storage is optional; a caller can supply a custom Load/Save adapter or disable it.
+local MAX_CONFIG_BYTES = 256 * 1024
+local function validPayload(data)
+    if type(data)~="table" or data.version~=1 or not validName(data.active)
+        or type(data.profiles)~="table" then return false end
+    if type(data.autoSave)~="boolean" and data.autoSave~=nil then return false end
+    if type(data.autoLoad)~="boolean" and data.autoLoad~=nil then return false end
+    local count=0
+    for name,values in pairs(data.profiles) do
+        count=count+1
+        if count>64 or not validName(name) or type(values)~="table" then return false end
+        local flags=0
+        for flag,v in pairs(values) do
+            flags=flags+1
+            if flags>500 or type(flag)~="string" or #flag>128 then return false end
+            local kind=type(v)
+            if kind=="number" then
+                if v~=v or math.abs(v)==math.huge then return false end
+            elseif kind=="string" then
+                if #v>48000 then return false end
+            elseif kind=="table" then
+                if #v>500 then return false end
+                for k,item in pairs(v) do
+                    if type(k)~="number" or k%1~=0 or k<1 or k>#v then return false end
+                    if type(item)~="string" and type(item)~="number" then return false end
+                    if type(item)=="number" and (item~=item or math.abs(item)==math.huge) then return false end
+                    if type(item)=="string" and #item>48000 then return false end
+                end
+            elseif kind~="boolean" then return false end
+        end
+    end
+    return data.profiles[data.active]~=nil
+end
+
+function Library:CreateFileAdapter(config)
+    config=config or {}
+    local folder=config.FolderName or "ClarkUI"
+    local filename=config.FileName or "Default"
+    if not validName(folder) or not validName(filename) then
+        return nil,"FolderName and FileName must use letters, numbers, _ or - (1-32 characters)"
+    end
+    -- Only the configured folder and JSON file are accessed; no arbitrary paths.
+    local fs=config.FileSystem or {
+        isfile=isfile, readfile=readfile, writefile=writefile,
+        isfolder=isfolder, makefolder=makefolder,
+    }
+    for _,name in ipairs({"isfile","readfile","writefile","isfolder","makefolder"}) do
+        if type(fs[name])~="function" then return nil,"Filesystem functions unavailable" end
+    end
+    local path=folder.."/"..filename..".json"
+    local adapter={Path=path,Kind="Local file"}
+    function adapter:Load()
+        local ok,result=pcall(function()
+            if not fs.isfile(path) then return nil end
+            local raw=fs.readfile(path)
+            if type(raw)~="string" or #raw>MAX_CONFIG_BYTES then error("Invalid config file size") end
+            local data=Http:JSONDecode(raw)
+            if not validPayload(data) then error("Invalid config format") end
+            return data
+        end)
+        if not ok then return false,"Cannot load config: "..tostring(result) end
+        return result
+    end
+    function adapter:Save(data)
+        if not validPayload(data) then return false,"Invalid config data or too many profiles/flags" end
+        local ok,err=pcall(function()
+            local raw=Http:JSONEncode(data)
+            if #raw>MAX_CONFIG_BYTES then error("Config exceeds 256 KB") end
+            if not fs.isfolder(folder) then fs.makefolder(folder) end
+            fs.writefile(path,raw)
+        end)
+        if not ok then return false,"Cannot save config: "..tostring(err) end
+        return true,"Saved locally"
+    end
+    return adapter
+end
+
+function Window:GetConfigurationPath()
+    return self.Config.Adapter and self.Config.Adapter.Path or nil
+end
+function Window:GetConfigStatus()
+    return {Enabled=self.Config.Enabled==true,Ready=self.ConfigReady==true,
+        AutoSave=self.AutoSave,AutoLoad=self.AutoLoad,ActiveProfile=self.ActiveProfile,
+        Storage=self.Config.Adapter and (self.Config.Adapter.Kind or "Custom adapter") or "Session only",
+        Path=self:GetConfigurationPath(),Error=self.StorageError,Warning=self.StorageWarning,Dirty=self.Dirty==true}
+end
+function Window:_ensureReady()
+    if not self.Config.Enabled then return false,"Config disabled" end
+    if self.ConfigReady then return true end
+    return self:Initialize()
+end
+function Window:_snapshot(name)
+    local values=copy(self.Profiles[name or self.ActiveProfile] or {})
+    for flag,control in pairs(self.Flags) do values[flag]=copy(control.Value) end
+    return values
+end
+function Window:_persist()
+    if not self.Config.Enabled then return false,"Config disabled" end
+    if not self.ConfigReady then return false,"Config storage not ready" end
+    if not self.Config.Adapter then return true,"Session only (not saved to disk)" end
+    if self.Saving then self.SaveAgain=true; return true,"Queued" end
+    self.Saving=true
+    local payload={version=1,active=self.ActiveProfile,autoSave=self.AutoSave,autoLoad=self.AutoLoad,profiles=copy(self.Profiles)}
+    local ok,result,reason=pcall(self.Config.Adapter.Save,self.Config.Adapter,payload)
+    self.Saving=false
+    if self.SaveAgain then self.SaveAgain=false; task.defer(function() if not self.Destroyed then self:_persist() end end) end
+    if not ok or result==false then
+        local message=tostring(ok and reason or result)
+        self.StorageError=message
+        warn("[ClarkUI] Config save: "..message)
+        return false,message
+    end
+    self.StorageError=nil
+    return true,reason or "Saved"
+end
+function Window:_schedule()
+    if not self.Config.Enabled or not self.ConfigReady or self.Applying then return end
+    self.Dirty=true
+    if not self.AutoSave then return end
+    self.SaveRevision=self.SaveRevision+1
+    local rev=self.SaveRevision
+    task.delay(self.Config.Debounce,function()
+        if not self.Destroyed and self.AutoSave and self.SaveRevision==rev then
+            self:SaveConfiguration()
+        end
+    end)
+end
+function Window:_refreshConfigTabs()
+    for _,tab in ipairs(self.Tabs) do if tab._refreshConfig then tab._refreshConfig() end end
+end
+function Window:SaveConfiguration(name)
+    local ok,err=self:_ensureReady()
+    if not ok then return false,err end
+    name=name or self.ActiveProfile
+    if not validName(name) then return false,"Invalid profile name" end
+    if not self.Profiles[name] and #self:ListConfigurations()>=64 then return false,"Profile limit reached (64)" end
+    self.SaveRevision=self.SaveRevision+1
+    self.Profiles[name]=self:_snapshot(name)
+    local saved,message=self:_persist()
+    if saved and name==self.ActiveProfile then self.Dirty=false end
+    self:_refreshConfigTabs()
+    return saved,message
+end
+function Window:_apply(values)
+    self.Applying=true
+    for flag,control in pairs(self.Flags) do
+        local value=values[flag]
+        if value==nil then value=copy(control.Default) end
+        if not control:Set(value,false) then control:Set(copy(control.Default),false) end
+    end
+    if self.Config.ApplyCallbacks ~= false then
+        for _,control in pairs(self.Flags) do
+            if control.OnLoad then safe(control.OnLoad,copy(control.Value)) end
+        end
+    end
+    self.Applying=false
+end
+function Window:LoadConfiguration(name)
+    local ok,err=self:_ensureReady()
+    if not ok then return false,err end
+    name=name or self.ActiveProfile
+    local profile=self.Profiles[name]
+    if not profile then return false,"Profile not found" end
+    -- Preserve pending autosaved changes only when switching to another profile.
+    if self.AutoSave and self.Dirty and name~=self.ActiveProfile then
+        self.Profiles[self.ActiveProfile]=self:_snapshot()
+    end
+    local switched=name~=self.ActiveProfile
+    self.SaveRevision=self.SaveRevision+1
+    self.ActiveProfile=name
+    self:_apply(profile)
+    self.Dirty=false
+    self:_refreshConfigTabs()
+    if switched and self.Config.RestoreActiveProfile~=false then
+        local saved,message=self:_persist()
+        if not saved then return false,"Profile loaded but selection could not be saved: "..tostring(message) end
+    end
+    return true,"Loaded "..name
+end
+function Window:ListConfigurations()
+    local names={}
+    for name in pairs(self.Profiles) do table.insert(names,name) end
+    table.sort(names)
+    return names
+end
+function Window:CreateConfiguration(name)
+    local ok,err=self:_ensureReady()
+    if not ok then return false,err end
+    if not validName(name) or self.Profiles[name] then return false,"Invalid or existing profile" end
+    if #self:ListConfigurations()>=64 then return false,"Profile limit reached (64)" end
+    self.SaveRevision=self.SaveRevision+1
+    if self.AutoSave and self.Dirty then self.Profiles[self.ActiveProfile]=self:_snapshot() end
+    self.Profiles[name]=self:_snapshot(name)
+    self.ActiveProfile=name
+    local saved,message=self:_persist()
+    if saved then self.Dirty=false end
+    self:_refreshConfigTabs()
+    return saved,message
+end
+function Window:DeleteConfiguration(name)
+    local ok,err=self:_ensureReady()
+    if not ok then return false,err end
+    if name==self.ActiveProfile then return false,"Switch profiles before deleting" end
+    if not self.Profiles[name] then return false,"Profile not found" end
+    self.Profiles[name]=nil
+    local saved,message=self:_persist(); self:_refreshConfigTabs()
+    return saved,message
+end
+function Window:RenameConfiguration(old,newName)
+    local ok,err=self:_ensureReady()
+    if not ok then return false,err end
+    if not self.Profiles[old] or not validName(newName) or self.Profiles[newName] then return false,"Invalid name or profile" end
+    self.Profiles[newName]=self.Profiles[old]; self.Profiles[old]=nil
+    if self.ActiveProfile==old then self.ActiveProfile=newName end
+    local saved,message=self:_persist(); self:_refreshConfigTabs()
+    return saved,message
+end
+function Window:SetAutoSave(value)
+    local ok,err=self:_ensureReady()
+    if not ok then return false,err end
+    self.AutoSave=not not value
+    self.SaveRevision=self.SaveRevision+1
+    -- Enabling autosave writes current values; disabling it never saves unsaved controls.
+    if self.AutoSave then self.Profiles[self.ActiveProfile]=self:_snapshot() end
+    local saved,message=self:_persist()
+    if saved and self.AutoSave then self.Dirty=false end
+    self:_refreshConfigTabs()
+    return saved,message
+end
+function Window:SetAutoLoad(value)
+    local ok,err=self:_ensureReady()
+    if not ok then return false,err end
+    self.AutoLoad=not not value
+    local saved,message=self:_persist(); self:_refreshConfigTabs()
+    return saved,message
+end
+function Window:ResetConfiguration(save)
+    local ok,err=self:_ensureReady()
+    if not ok then return false,err end
+    self:_apply({})
+    self.Dirty=true
+    if save==true or (save~=false and self.AutoSave) then return self:SaveConfiguration() end
+    return true,"Defaults applied (not saved)"
+end
+function Window:ExportConfiguration()
+    return Http:JSONEncode({version=1,values=self:_snapshot()})
+end
+function Window:ImportConfiguration(json,save)
+    local ready,err=self:_ensureReady()
+    if not ready then return false,err end
+    if type(json)~="string" or #json>MAX_CONFIG_BYTES then return false,"Invalid JSON size" end
+    local ok,data=pcall(Http.JSONDecode,Http,json)
+    if not ok or type(data)~="table" or data.version~=1 or type(data.values)~="table" then return false,"Invalid configuration" end
+    if not validPayload({version=1,active="Import",profiles={Import=data.values}}) then return false,"Invalid configuration values" end
+    self:_apply(data.values)
+    self.Dirty=true
+    if save==true or (save~=false and self.AutoSave) then return self:SaveConfiguration() end
+    return true,"Imported (not saved)"
+end
+
+-- Explicit initialization is recommended after creating all controls.
+-- Automatic initialization also works, including flags registered later.
+function Window:Initialize()
+    if self.ConfigReady then return true end
+    if self.Initializing then return false,"Already initializing" end
+    self.Initializing=true
+    if self.Config.Enabled and self.Config.Adapter then
+        local ok,data,err=pcall(self.Config.Adapter.Load,self.Config.Adapter)
+        if not ok or data==false or (data~=nil and not validPayload(data)) then
+            self.Initializing=false
+            self.StorageError=tostring(not ok and data or (data==false and err or "Invalid stored configuration"))
+            if self.Notify and self.Notices then self:Notify({Title="Config unavailable",Content=self.StorageError,Duration=5}) end
+            return false,self.StorageError
+        end
+        if type(data)=="table" then
+            self.Profiles=copy(data.profiles)
+            if self.Config.RememberPreferences==true then
+                if type(data.autoSave)=="boolean" then self.AutoSave=data.autoSave end
+                if type(data.autoLoad)=="boolean" then self.AutoLoad=data.autoLoad end
+            end
+            if self.Config.RestoreActiveProfile~=false and validName(data.active) and self.Profiles[data.active] then self.ActiveProfile=data.active end
+        end
+    end
+    self.Initializing=false
+    self.ConfigReady=true
+    self.StorageError=nil
+    if self.Config.Enabled and self.AutoLoad and self.Profiles[self.ActiveProfile] then self:_apply(self.Profiles[self.ActiveProfile]) end
+    if not self.Profiles[self.ActiveProfile] then self.Profiles[self.ActiveProfile]=self:_snapshot() end
+    self.Dirty=false
+    self:_refreshConfigTabs()
+    return true
+end
+
+function Window:_select(tab)
+    self.ActiveTab=tab
+    for _,t in ipairs(self.Tabs) do
+        t.Page.Visible=t==tab
+        t.Button.BackgroundColor3=t==tab and self.Theme.Control or self.Theme.Sidebar
+        t.Button.TextColor3=t==tab and self.Theme.Accent or self.Theme.Muted
+    end
+    self.PageTitle.Text=tab.Name
+    self.Search.Text=""
+    for _,entry in ipairs(tab.Rows) do entry.Frame.Visible=true end
+end
+function Window:CreateTab(name,icon)
+    local t=setmetatable({Window=self,Name=tostring(name),Rows={}},Tab)
+    t.Button=self:_button(self.Nav,(icon and tostring(icon).."   " or "")..t.Name,{Size=self.Compact and UDim2.fromOffset(106,36) or UDim2.new(1,0,0,38),TextXAlignment=Enum.TextXAlignment.Left},"Sidebar")
+    local p=new("UIPadding",t.Button,{PaddingLeft=UDim.new(0,10)})
+    t.Page=scrolling(self.Content,{Size=UDim2.fromScale(1,1),Visible=false})
+    pad(t.Page,4); layout(t.Page,8)
+    table.insert(self.Tabs,t)
+    self:_connect(t.Button.Activated,function() self:_select(t) end)
+    if not self.ActiveTab then self:_select(t) end
+    return t
+end
+function Tab:_row(name,height)
+    local w=self.Window
+    local row=w:_box(self.Page,"Panel",{Size=UDim2.new(1,-3,0,height or 48),LayoutOrder=#self.Rows+1})
+    corner(row,8)
+    table.insert(self.Rows,{Name=tostring(name):lower(),Frame=row})
+    return row
+end
+function Tab:_label(row,name,width)
+    return self.Window:_text(row,name,13,"Text",{Position=UDim2.fromOffset(12,0),Size=UDim2.new(width or 0.55,-14,0,44)})
+end
+function Tab:_control(options,default,normalize,render,fire)
+    local w=self.Window
+    local c={Default=copy(default),Value=copy(default),OnLoad=fire}
+    function c:Get() return copy(self.Value) end
+    function c:Set(value, callback)
+        local ok,normalized=pcall(normalize,value)
+        if not ok or normalized==nil then return false end
+        self.Value=copy(normalized)
+        render(self.Value)
+        if callback~=false then safe(fire,copy(self.Value)) end
+        if options.Flag and w.Flags[options.Flag]==self then w:_schedule() end
+        return true
+    end
+    c:Set(default,false)
+    if options.Flag then
+        assert(type(options.Flag)=="string" and options.Flag~="" and #options.Flag<=128,"Flag must be a non-empty string (up to 128 bytes)")
+        assert(not w.Flags[options.Flag],"Duplicate Flag: "..options.Flag)
+        w.Flags[options.Flag]=c
+        if w.Config.Enabled and w.ConfigReady and w.AutoLoad then
+            local profile=w.Profiles[w.ActiveProfile]
+            if profile and profile[options.Flag]~=nil then
+                w.Applying=true
+                c:Set(profile[options.Flag],false)
+                if w.Config.ApplyCallbacks~=false then safe(c.OnLoad,copy(c.Value)) end
+                w.Applying=false
+            end
+        end
+    end
+    return c
+end
+function Tab:CreateSection(name)
+    local row=self:_row(name,27)
+    row.BackgroundTransparency=1
+    local l=self.Window:_text(row,string.upper(tostring(name)),11,"Muted",{Position=UDim2.fromOffset(5,0),Size=UDim2.fromScale(1,1)})
+    return {Set=function(_,s) l.Text=tostring(s) end}
+end
+function Tab:CreateLabel(name)
+    local row=self:_row(name,42)
+    local l=self:_label(row,name,1)
+    return {Set=function(_,s) l.Text=tostring(s) end}
+end
+function Tab:CreateParagraph(o)
+    local row=self:_row(o.Title or "Info",86)
+    local w=self.Window
+    local l=w:_text(row,o.Title or "Info",14,"Text",{Position=UDim2.fromOffset(12,8),Size=UDim2.new(1,-24,0,20)})
+    local b=w:_text(row,o.Content or "",12,"Muted",{Position=UDim2.fromOffset(12,31),Size=UDim2.new(1,-24,0,48),TextWrapped=true,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
+    return {Set=function(_,v) l.Text=v.Title or l.Text; b.Text=v.Content or b.Text end}
+end
+function Tab:CreateButton(o)
+    local w=self.Window; local row=self:_row(o.Name,48)
+    local b=w:_button(row,o.Name or "Button",{Position=UDim2.fromOffset(8,6),Size=UDim2.new(1,-16,1,-12)})
+    w:_connect(b.Activated,function() safe(o.Callback) end)
+    return {Set=function(_,s) b.Text=tostring(s) end}
+end
+function Tab:CreateToggle(o)
+    local w=self.Window; local row=self:_row(o.Name,48); self:_label(row,o.Name)
+    local b=w:_button(row,"",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-12,0.5,0),Size=UDim2.fromOffset(46,25)})
+    corner(b,13)
+    local knob=w:_box(b,"Text",{Position=UDim2.fromOffset(3,3),Size=UDim2.fromOffset(19,19)}); corner(knob,12)
+    local c=self:_control(o,o.CurrentValue==true,function(v) if type(v)=="boolean" then return v end end,function(v)
+        w:_animate(b,{BackgroundColor3=v and w.Theme.Accent or w.Theme.Control})
+        w:_animate(knob,{Position=UDim2.fromOffset(v and 24 or 3,3)})
+    end,o.Callback)
+    table.insert(w.Refreshers,function() b.BackgroundColor3=c.Value and w.Theme.Accent or w.Theme.Control end)
+    w:_connect(b.Activated,function() c:Set(not c.Value) end)
+    return c
+end
+function Tab:CreateSlider(o)
+    local w=self.Window; local row=self:_row(o.Name,75); self:_label(row,o.Name,0.68)
+    local min,max=tonumber(o.Range and o.Range[1]) or 0,tonumber(o.Range and o.Range[2]) or 100
+    if max<=min then max=min+1 end
+    local step=math.max(tonumber(o.Increment) or 1,0.000001)
+    local number=w:_text(row,"",12,"Accent",{Position=UDim2.new(0.68,0,0,0),Size=UDim2.new(0.32,-12,0,44),TextXAlignment=Enum.TextXAlignment.Right})
+    local hit=w:_button(row,"",{Position=UDim2.new(0,12,0,42),Size=UDim2.new(1,-24,0,27),BackgroundTransparency=1})
+    local bar=w:_box(hit,"Control",{Position=UDim2.new(0,0,0.5,-3),Size=UDim2.new(1,0,0,6)}); corner(bar,3)
+    local fill=w:_box(bar,"Accent",{Size=UDim2.fromScale(0,1)}); corner(fill,3)
+    local knob=w:_box(bar,"Text",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0,0.5),Size=UDim2.fromOffset(13,13)}); corner(knob,8)
+    local function normalize(v)
+        if type(v)~="number" or v~=v then return nil end
+        return math.clamp(min+math.floor((v-min)/step+0.5)*step,min,max)
+    end
+    local c=self:_control(o,normalize(tonumber(o.CurrentValue) or min),normalize,function(v)
+        local a=(v-min)/(max-min); fill.Size=UDim2.fromScale(a,1); knob.Position=UDim2.fromScale(a,0.5)
+        number.Text=string.format("%.6g",v)..(o.Suffix and " "..o.Suffix or "")
+    end,o.Callback)
+    local held=nil
+    local function update(x)
+        if hit.AbsoluteSize.X<=0 then return end
+        c:Set(min+math.clamp((x-hit.AbsolutePosition.X)/hit.AbsoluteSize.X,0,1)*(max-min))
+    end
+    w:_connect(hit.InputBegan,function(i)
+        if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then held=i; self.Page.ScrollingEnabled=false; update(i.Position.X) end
+    end)
+    w:_connect(UIS.InputChanged,function(i)
+        if held and (i==held or (held.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseMovement)) then update(i.Position.X) end
+    end)
+    w:_connect(UIS.InputEnded,function(i) if i==held or (held and i.UserInputType==held.UserInputType and i.UserInputType==Enum.UserInputType.MouseButton1) then held=nil; self.Page.ScrollingEnabled=true end end)
+    return c
+end
+function Tab:CreateDropdown(o)
+    local w=self.Window; local row=self:_row(o.Name,48); self:_label(row,o.Name,0.44)
+    local multi=o.MultipleOptions==true
+    local options={}
+    local function setOptions(items)
+        options={}
+        for _,v in ipairs(items or {}) do if type(v)=="string" and not table.find(options,v) then table.insert(options,v) end end
+    end
+    setOptions(o.Options)
+    local b=w:_button(row,"",{Position=UDim2.new(0.44,0,0,7),Size=UDim2.new(0.56,-9,0,34),TextTruncate=Enum.TextTruncate.AtEnd})
+    local list=scrolling(row,{Position=UDim2.fromOffset(10,49),Size=UDim2.new(1,-20,0,0),Visible=false})
+    layout(list,4)
+    local function normalize(v)
+        if multi then
+            if type(v)=="string" then v={v} end
+            if type(v)~="table" then return nil end
+            local out={}
+            for _,item in ipairs(options) do if table.find(v,item) then table.insert(out,item) end end
+            return out
+        end
+        if type(v)=="table" then v=v[1] end
+        if type(v)=="string" and table.find(options,v) then return v end
+        return options[1] or ""
+    end
+    local open=false
+    local buttons={}
+    local c
+    local function render(v)
+        local label=multi and table.concat(v,", ") or v
+        b.Text=(label~="" and label or "Select")..(open and "  ▴" or "  ▾")
+        for option,button in pairs(buttons) do
+            local selected=multi and table.find(v,option)~=nil or (not multi and v==option)
+            button.TextColor3=selected and w.Theme.Accent or w.Theme.Text
+            button.Text=(selected and "✓  " or "")..option
+        end
+    end
+    c=self:_control(o,normalize(o.CurrentOption or (multi and {} or options[1] or "")),normalize,render,o.Callback)
+    local function toggle(v)
+        open=v; list.Visible=v
+        local h=math.min(#options*36,180)
+        list.Size=UDim2.new(1,-20,0,h)
+        row.Size=UDim2.new(1,-3,0,v and 57+h or 48)
+        render(c.Value)
+    end
+    local function rebuild()
+        for _,child in ipairs(list:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
+        buttons={}
+        for i,option in ipairs(options) do
+            local btn=w:_button(list,option,{Size=UDim2.new(1,-4,0,32),LayoutOrder=i})
+            buttons[option]=btn
+            btn.Activated:Connect(function()
+                if multi then
+                    local vals=c:Get(); local index=table.find(vals,option)
+                    if index then table.remove(vals,index) else table.insert(vals,option) end
+                    c:Set(vals)
+                else c:Set(option); toggle(false) end
+            end)
+        end
+        render(c.Value)
+        if open then toggle(true) end
+    end
+    rebuild()
+    function c:Refresh(items,keep)
+        setOptions(items)
+        self:Set(keep and self.Value or (multi and {} or options[1] or ""),false)
+        rebuild()
+    end
+    table.insert(w.Refreshers,function() render(c.Value) end)
+    w:_connect(b.Activated,function() toggle(not open) end)
+    return c
+end
+function Tab:CreateInput(o)
+    local w=self.Window; local row=self:_row(o.Name,56); self:_label(row,o.Name,0.4)
+    local b=new("TextBox",row,{Position=UDim2.new(0.4,0,0,9),Size=UDim2.new(0.6,-10,0,37),BorderSizePixel=0,
+        Text="",PlaceholderText=o.PlaceholderText or "Enter text",TextSize=13,Font=Enum.Font.Gotham,ClearTextOnFocus=false})
+    corner(b,7); w:_track(b,"BackgroundColor3","Control"); w:_track(b,"TextColor3","Text"); w:_track(b,"PlaceholderColor3","Muted")
+    local c=self:_control(o,tostring(o.CurrentValue or ""),function(v)
+        if type(v)=="string" then return string.sub(v,1,o.MaxLength or 500) end
+    end,function(v) b.Text=v end,o.Callback)
+    w:_connect(b.FocusLost,function(enter)
+        if not o.EnterOnly or enter then c:Set(b.Text); if o.RemoveTextAfterFocusLost then b.Text="" end else b.Text=c.Value end
+    end)
+    return c
+end
+function Tab:CreateKeybind(o)
+    local w=self.Window; local row=self:_row(o.Name,48); self:_label(row,o.Name)
+    local b=w:_button(row,"",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-10,0.5,0),Size=UDim2.new(0.43,0,0,34)})
+    local c=self:_control(o,keyName(o.CurrentKeybind) or "F",keyName,function(v) b.Text=v end,o.ChangedCallback)
+    w:_connect(b.Activated,function()
+        if UIS.TouchEnabled and not UIS.KeyboardEnabled then safe(o.Callback,c.Value); return end
+        if w.Capture then w.Capture(nil) end
+        b.Text="Press a key..."
+        w.Capture=function(key)
+            w.Capture=nil
+            if key and key~=Enum.KeyCode.Escape then c:Set(key) else b.Text=c.Value end
+        end
+    end)
+    w:_connect(UIS.InputBegan,function(i,processed)
+        if not processed and not UIS:GetFocusedTextBox() and not w.Capture and not w.CaptureConsumed and i.UserInputType==Enum.UserInputType.Keyboard and i.KeyCode.Name==c.Value then safe(o.Callback,c.Value) end
+    end)
+    return c
+end
+function Tab:CreateColorPicker(o)
+    local w=self.Window; local row=self:_row(o.Name,48); self:_label(row,o.Name)
+    local b=w:_button(row,"",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-11,0,8),Size=UDim2.fromOffset(58,32)})
+    local colorArea=w:_box(row,nil,{Position=UDim2.fromOffset(12,53),Size=UDim2.new(1,-24,0,128),Visible=false})
+    layout(colorArea,6)
+    local channels={}
+    for i,name in ipairs({"R","G","B"}) do
+        local f=w:_box(colorArea,nil,{Size=UDim2.new(1,0,0,39),LayoutOrder=i})
+        w:_text(f,name,12,"Muted",{Size=UDim2.fromOffset(24,39)})
+        local hit=w:_button(f,"",{Position=UDim2.fromOffset(26,0),Size=UDim2.new(1,-70,1,0),BackgroundTransparency=1})
+        local track=w:_box(hit,"Control",{Position=UDim2.new(0,0,0.5,-4),Size=UDim2.new(1,0,0,8)}); corner(track,4)
+        local fill=w:_box(track,"Accent",{Size=UDim2.fromScale(0,1)}); corner(fill,4)
+        local val=w:_text(f,"0",12,"Text",{AnchorPoint=Vector2.new(1,0),Position=UDim2.fromScale(1,0),Size=UDim2.fromOffset(40,39),TextXAlignment=Enum.TextXAlignment.Right})
+        channels[i]={hit=hit,fill=fill,val=val}
+    end
+    local function normalize(v)
+        if typeof(v)=="Color3" then v={v.R,v.G,v.B} end
+        if type(v)~="table" then return nil end
+        local rgb={}
+        for i=1,3 do if type(v[i])~="number" or v[i]~=v[i] then return nil end; rgb[i]=math.clamp(v[i],0,1) end
+        return rgb
+    end
+    local function render(v)
+        b.BackgroundColor3=Color3.new(v[1],v[2],v[3])
+        for i,ch in ipairs(channels) do ch.fill.Size=UDim2.fromScale(v[i],1); ch.val.Text=tostring(math.round(v[i]*255)) end
+    end
+    local c=self:_control(o,normalize(o.Color or Color3.fromRGB(158,117,255)),normalize,render,function(v) safe(o.Callback,Color3.new(v[1],v[2],v[3])) end)
+    function c:GetColor() return Color3.new(self.Value[1],self.Value[2],self.Value[3]) end
+    table.insert(w.Refreshers,function() render(c.Value) end)
+    w:_connect(b.Activated,function()
+        colorArea.Visible=not colorArea.Visible; row.Size=UDim2.new(1,-3,0,colorArea.Visible and 188 or 48)
+    end)
+    for i,ch in ipairs(channels) do
+        local held
+        local function update(x)
+            if ch.hit.AbsoluteSize.X<=0 then return end
+            local v=c:Get(); v[i]=math.round(math.clamp((x-ch.hit.AbsolutePosition.X)/ch.hit.AbsoluteSize.X,0,1)*255)/255; c:Set(v)
+        end
+        w:_connect(ch.hit.InputBegan,function(input)
+            if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then held=input; self.Page.ScrollingEnabled=false; update(input.Position.X) end
+        end)
+        w:_connect(UIS.InputChanged,function(input)
+            if held and (input==held or (held.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement)) then update(input.Position.X) end
+        end)
+        w:_connect(UIS.InputEnded,function(input)
+            if input==held or (held and input.UserInputType==Enum.UserInputType.MouseButton1 and held.UserInputType==Enum.UserInputType.MouseButton1) then held=nil; self.Page.ScrollingEnabled=true end
+        end)
+    end
+    return c
+end
+
+-- Optional ready-made configuration page. Nothing is added unless requested.
+function Window:CreateConfigTab(name)
+    local t=self:CreateTab(name or "Configs","▤")
+    if self.Config.RememberPreferences==nil then self.Config.RememberPreferences=true end
+    if not self.Config.Enabled then
+        t:CreateLabel("Configuration saving is disabled")
+        return t
+    end
+    t:CreateParagraph({Title="Profiles",Content="Save, load or share your UI preferences. Profile names: letters, numbers, _ or -."})
+    local chosen=t:CreateDropdown({Name="Profile",Options=self:ListConfigurations(),CurrentOption=self.ActiveProfile})
+    local profileName=t:CreateInput({Name="New name",PlaceholderText="Profile name"})
+    local status=t:CreateLabel("Active: "..self.ActiveProfile)
+    local storage=t:CreateLabel("Storage: "..self:GetConfigStatus().Storage)
+    local auto,load
+    local function result(ok,message)
+        self:Notify({Title=ok and "Configuration" or "Config error",Content=tostring(message or (ok and "Done" or "Failed"))})
+    end
+    auto=t:CreateToggle({Name="Auto save",CurrentValue=self.AutoSave,Callback=function(v) result(self:SetAutoSave(v)) end})
+    load=t:CreateToggle({Name="Auto load on startup",CurrentValue=self.AutoLoad,Callback=function(v) result(self:SetAutoLoad(v)) end})
+    t:CreateButton({Name="Save active",Callback=function() result(self:SaveConfiguration()) end})
+    t:CreateButton({Name="Load selected",Callback=function() result(self:LoadConfiguration(chosen:Get())) end})
+    t:CreateButton({Name="Create profile",Callback=function() result(self:CreateConfiguration(profileName:Get())) end})
+    t:CreateButton({Name="Rename selected",Callback=function() result(self:RenameConfiguration(chosen:Get(),profileName:Get())) end})
+    t:CreateButton({Name="Delete selected",Callback=function() result(self:DeleteConfiguration(chosen:Get())) end})
+    t:CreateButton({Name="Reset active to defaults",Callback=function() result(self:ResetConfiguration()) end})
+    local json=t:CreateInput({Name="Config JSON",PlaceholderText="Paste or select text",MaxLength=MAX_CONFIG_BYTES})
+    t:CreateButton({Name="Export to text",Callback=function() json:Set(self:ExportConfiguration(),false) end})
+    t:CreateButton({Name="Import from text",Callback=function() result(self:ImportConfiguration(json:Get())) end})
+    t._refreshConfig=function()
+        chosen:Refresh(self:ListConfigurations(),true)
+        if not table.find(self:ListConfigurations(),chosen:Get()) then chosen:Set(self.ActiveProfile,false) end
+        auto:Set(self.AutoSave,false); load:Set(self.AutoLoad,false)
+        status:Set("Active: "..self.ActiveProfile)
+        storage:Set("Storage: "..self:GetConfigStatus().Storage..(self.StorageError and " (error)" or ""))
+    end
+    t._refreshConfig()
+    return t
+end
+
+function Library:CreateWindow(o)
+    o=o or {}
+    local config=table.clone(o.ConfigurationSaving or {})
+    if config.RememberPreferences==nil and config.CreateConfigTab==true then config.RememberPreferences=true end
+    config.Enabled=config.Enabled==true
+    config.Debounce=math.clamp(tonumber(config.Debounce) or 0.6,0.1,30)
+    local storageWarning
+    if config.Enabled and not config.Adapter and config.Storage~="Memory" then
+        assert(validName(config.FolderName or "ClarkUI"),"Invalid FolderName")
+        assert(validName(config.FileName or "Default"),"Invalid FileName")
+        config.Adapter,storageWarning=self:CreateFileAdapter(config)
+    end
+    local initialProfile=config.ProfileName or config.FileName or "Default"
+    assert(validName(initialProfile),"Invalid ProfileName or FileName")
+    local w=setmetatable({Config=config,AutoSave=config.AutoSave~=false,AutoLoad=config.AutoLoad~=false,ActiveProfile=initialProfile,
+        Profiles={},Flags={},Connections={},Styled={},Refreshers={},Tabs={},SaveRevision=0,Theme=table.clone(self.Themes.Dark),StorageWarning=storageWarning},Window)
+    if type(o.Theme)=="string" and self.Themes[o.Theme] then w.Theme=table.clone(self.Themes[o.Theme]) end
+    if type(o.Theme)=="table" then for k,v in pairs(o.Theme) do if typeof(v)=="Color3" then w.Theme[k]=v end end end
+    local player=Players.LocalPlayer
+    while not player do
+        Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+        player=Players.LocalPlayer
+    end
+    local gui=new("ScreenGui",o.Parent or player:WaitForChild("PlayerGui"),{Name="ClarkUI",ResetOnSpawn=false,IgnoreGuiInset=false,DisplayOrder=o.DisplayOrder or 50,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+    w.Gui=gui
+    local root=w:_box(gui,"Background",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(680,460),ClipsDescendants=true})
+    w.Root=root; corner(root,13)
+    local stroke=new("UIStroke",root,{Thickness=1}); w:_track(stroke,"Color","Border")
+    local header=w:_box(root,"Sidebar",{Size=UDim2.new(1,0,0,48)})
+    local logo=w:_box(header,"Accent",{Position=UDim2.fromOffset(13,14),Size=UDim2.fromOffset(5,20)}); corner(logo,3)
+    w:_text(header,o.Name or "Clark UI",17,"Text",{Position=UDim2.fromOffset(27,0),Size=UDim2.new(1,-122,1,0),Font=Enum.Font.GothamBold})
+    local min=w:_button(header,"—",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-48,0.5,0),Size=UDim2.fromOffset(36,32)})
+    local close=w:_button(header,"×",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-8,0.5,0),Size=UDim2.fromOffset(36,32)})
+    w:_connect(min.Activated,function() w:SetVisible(false) end)
+    w:_connect(close.Activated,function() w:SetVisible(false) end)
+    local side=w:_box(root,"Sidebar",{Position=UDim2.fromOffset(0,48),Size=UDim2.new(0,156,1,-48)})
+    local navTitle=w:_text(side,"NAVIGATION",10,"Muted",{Position=UDim2.fromOffset(12,5),Size=UDim2.new(1,-24,0,25)})
+    w.Nav=scrolling(side,{Position=UDim2.fromOffset(8,34),Size=UDim2.new(1,-16,1,-68)})
+    local navLayout=layout(w.Nav,4)
+    local navFooter=w:_text(side,"CLARK  /  "..self.Version,10,"Muted",{Position=UDim2.new(0,12,1,-30),Size=UDim2.new(1,-20,0,24)})
+    local main=w:_box(root,nil,{Position=UDim2.fromOffset(168,58),Size=UDim2.new(1,-180,1,-70)})
+    w.PageTitle=w:_text(main,"",18,"Text",{Size=UDim2.new(0.48,0,0,36),Font=Enum.Font.GothamBold})
+    local search=new("TextBox",main,{Position=UDim2.new(0.50,0,0,1),Size=UDim2.new(0.5,-2,0,34),Text="",PlaceholderText="Search controls",TextSize=12,ClearTextOnFocus=false,Font=Enum.Font.Gotham,BorderSizePixel=0})
+    corner(search,7); w:_track(search,"TextColor3","Text"); w:_track(search,"PlaceholderColor3","Muted"); w:_track(search,"BackgroundColor3","Control")
+    w.Search=search
+    w.Content=w:_box(main,nil,{Position=UDim2.fromOffset(0,42),Size=UDim2.new(1,0,1,-42)})
+    w:_connect(search:GetPropertyChangedSignal("Text"),function()
+        if not w.ActiveTab then return end
+        local query=search.Text:lower()
+        for _,entry in ipairs(w.ActiveTab.Rows) do entry.Frame.Visible=query=="" or string.find(entry.Name,query,1,true)~=nil end
+    end)
+    local floating=w:_button(gui,"UI",{AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,8,1,-8),Size=UDim2.fromOffset(48,44)},"Accent")
+    floating.ZIndex=10; floating.Visible=o.FloatingButton~=false
+    w:_connect(floating.Activated,function() w:Toggle() end)
+    w.Notices=w:_box(gui,nil,{AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-12,1,-12),Size=UDim2.fromOffset(260,240)})
+    local nl=layout(w.Notices,6); nl.VerticalAlignment=Enum.VerticalAlignment.Bottom
+    local key=keyName(o.ToggleKey) or "RightShift"
+    w:_connect(UIS.InputBegan,function(i,processed)
+        if w.Capture and i.UserInputType==Enum.UserInputType.Keyboard and i.KeyCode~=Enum.KeyCode.Unknown then
+            w.CaptureConsumed=true
+            w.Capture(i.KeyCode)
+            task.defer(function() w.CaptureConsumed=false end)
+            return
+        end
+        if not processed and not UIS:GetFocusedTextBox() and i.KeyCode.Name==key then w:Toggle() end
+    end)
+    local function resize()
+        local camera=Workspace.CurrentCamera
+        local viewport=camera and camera.ViewportSize or Vector2.new(800,600)
+        local width=math.min(680,math.max(260,viewport.X-24))
+        local height=math.min(460,math.max(220,viewport.Y-76))
+        root.Size=UDim2.fromOffset(width,height)
+        w.Compact=width<500
+        navTitle.Visible=not w.Compact
+        navFooter.Visible=not w.Compact
+        if w.Compact then
+            side.Size=UDim2.new(1,0,0,46)
+            w.Nav.Position=UDim2.fromOffset(8,4)
+            w.Nav.Size=UDim2.new(1,-16,0,40)
+            w.Nav.ScrollingDirection=Enum.ScrollingDirection.X
+            w.Nav.AutomaticCanvasSize=Enum.AutomaticSize.X
+            navLayout.FillDirection=Enum.FillDirection.Horizontal
+            main.Position=UDim2.fromOffset(8,100)
+            main.Size=UDim2.new(1,-16,1,-110)
+        else
+            side.Size=UDim2.new(0,156,1,-48)
+            w.Nav.Position=UDim2.fromOffset(8,34)
+            w.Nav.Size=UDim2.new(1,-16,1,-68)
+            w.Nav.ScrollingDirection=Enum.ScrollingDirection.Y
+            w.Nav.AutomaticCanvasSize=Enum.AutomaticSize.Y
+            navLayout.FillDirection=Enum.FillDirection.Vertical
+            main.Position=UDim2.fromOffset(164,56)
+            main.Size=UDim2.new(1,-173,1,-66)
+        end
+        w.Nav.CanvasPosition=Vector2.zero
+        for _,tab in ipairs(w.Tabs) do tab.Button.Size=w.Compact and UDim2.fromOffset(106,36) or UDim2.new(1,0,0,38) end
+        w.Notices.Size=UDim2.fromOffset(math.min(260,viewport.X-24),240)
+        root.Position=UDim2.fromScale(0.5,0.5)
+    end
+    if Workspace.CurrentCamera then w:_connect(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"),resize) end
+    w:_connect(Workspace:GetPropertyChangedSignal("CurrentCamera"),function()
+        if Workspace.CurrentCamera then w:_connect(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"),resize) end
+        resize()
+    end)
+    resize()
+    local drag=w:_box(header,nil,{Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,-92,1,0),Active=true})
+    local held,start,origin
+    w:_connect(drag.InputBegan,function(i)
+        if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then held=i; start=i.Position; origin=root.AbsolutePosition+root.AbsoluteSize/2 end
+    end)
+    w:_connect(UIS.InputChanged,function(i)
+        if held and (i==held or (held.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseMovement)) then
+            local bounds=gui.AbsoluteSize
+            local half=root.AbsoluteSize/2
+            local x=math.clamp(origin.X+i.Position.X-start.X,half.X,math.max(half.X,bounds.X-half.X))
+            local y=math.clamp(origin.Y+i.Position.Y-start.Y,half.Y,math.max(half.Y,bounds.Y-half.Y))
+            root.Position=UDim2.fromOffset(x,y)
+        end
+    end)
+    w:_connect(UIS.InputEnded,function(i)
+        if i==held or (held and i.UserInputType==Enum.UserInputType.MouseButton1 and held.UserInputType==Enum.UserInputType.MouseButton1) then held=nil end
+    end)
+    table.insert(self.Windows,w)
+    table.insert(w.Refreshers,function() if w.ActiveTab then for _,t in ipairs(w.Tabs) do t.Button.BackgroundColor3=t==w.ActiveTab and w.Theme.Control or w.Theme.Sidebar; t.Button.TextColor3=t==w.ActiveTab and w.Theme.Accent or w.Theme.Muted end end end)
+    if storageWarning then
+        w:Notify({Title="Config storage",Content=storageWarning.."; using session memory",Duration=5})
+    end
+    if config.CreateConfigTab==true then w:CreateConfigTab(config.ConfigTabName or "Configs") end
+    -- Initialize explicitly after the controls; optional deferred fallback.
+    if config.AutoInitialize~=false then
+        task.defer(function()
+            if not w.Destroyed and not w.ConfigReady then
+                w:Initialize()
+                for _,tab in ipairs(w.Tabs) do if tab._refreshConfig then tab._refreshConfig() end end
+            end
+        end)
+    end
+    return w
+end
+function Library:Notify(o) if self.Windows[#self.Windows] then self.Windows[#self.Windows]:Notify(o) end end
+function Library:LoadConfiguration(name)
+    local w=self.Windows[#self.Windows]
+    if not w then return false,"No window" end
+    if not w.ConfigReady then local ok,err=w:Initialize(); if not ok then return false,err end end
+    return w:LoadConfiguration(name)
+end
+function Library:SaveConfiguration(name)
+    local w=self.Windows[#self.Windows]
+    if not w then return false,"No window" end
+    return w:SaveConfiguration(name)
+end
+function Library:SetAutoSave(value)
+    local w=self.Windows[#self.Windows]
+    if not w then return false,"No window" end
+    return w:SetAutoSave(value)
+end
+function Library:SetAutoLoad(value)
+    local w=self.Windows[#self.Windows]
+    if not w then return false,"No window" end
+    return w:SetAutoLoad(value)
+end
+function Library:CreateConfigTab(name)
+    local w=self.Windows[#self.Windows]
+    if not w then return nil,"No window" end
+    return w:CreateConfigTab(name)
+end
+function Library:Destroy()
+    for i=#self.Windows,1,-1 do self.Windows[i]:Destroy() end
+end
+return Library
