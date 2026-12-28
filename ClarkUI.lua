@@ -1,4 +1,4 @@
--- Clark UI 2.0 | Standalone Luau UI
+-- Clark UI 3.0 | Standalone Luau UI
 -- Load with loadstring(source)() or use as a ModuleScript.
 -- Local configuration files use optional host-provided filesystem functions.
 -- No networking, external libraries, or server script required for local storage.
@@ -7,8 +7,9 @@ local UIS = game:GetService("UserInputService")
 local Tween = game:GetService("TweenService")
 local Http = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
+local GuiService = game:GetService("GuiService")
 
-local Library = { Version = "2.0.0", Windows = {}, Themes = {} }
+local Library = { Version = "3.0.0", Windows = {}, Themes = {} }
 Library.Themes.Dark = {
     Background = Color3.fromRGB(16,16,22), Sidebar = Color3.fromRGB(21,20,29),
     Panel = Color3.fromRGB(27,26,36), Control = Color3.fromRGB(38,36,49),
@@ -17,6 +18,20 @@ Library.Themes.Dark = {
 }
 Library.Themes.Amethyst = table.clone(Library.Themes.Dark)
 Library.Themes.Amethyst.Accent = Color3.fromRGB(218,126,255)
+local function palette(accent, background, panel, control)
+    local theme=table.clone(Library.Themes.Dark)
+    theme.Accent=Color3.fromRGB(accent[1],accent[2],accent[3])
+    theme.Background=Color3.fromRGB(background[1],background[2],background[3])
+    theme.Panel=Color3.fromRGB(panel[1],panel[2],panel[3])
+    theme.Control=Color3.fromRGB(control[1],control[2],control[3])
+    theme.Sidebar=theme.Panel
+    return theme
+end
+Library.Themes.Default=Library.Themes.Dark
+Library.Themes.Ocean=palette({71,161,255},{13,19,29},{23,32,46},{35,48,66})
+Library.Themes.Forest=palette({90,204,141},{13,24,20},{23,39,30},{37,60,48})
+Library.Themes.Rose=palette({249,116,159},{26,15,24},{39,27,39},{59,41,55})
+Library.Themes.Slate=palette({168,185,215},{20,24,30},{32,37,46},{46,54,68})
 local Window, Tab = {}, {}
 Window.__index, Tab.__index = Window, Tab
 local function new(class, parent, props)
@@ -118,17 +133,47 @@ end
 function Window:Notify(options)
     if type(options)=="string" then options={Content=options} end
     options=options or {}
-    local f=self:_box(self.Notices,"Panel",{Size=UDim2.new(1,0,0,74)})
+    local actions={}
+    for name,action in pairs(options.Actions or {}) do
+        if type(action)=="table" and type(action.Callback)=="function" and #actions<2 then
+            table.insert(actions,{Name=action.Name or action.Text or tostring(name),Callback=action.Callback})
+        end
+    end
+    local f=self:_box(self.Notices,"Panel",{Size=UDim2.new(1,0,0,#actions>0 and 111 or 74)})
     corner(f,9)
     local stroke=new("UIStroke",f,{Thickness=1}); self:_track(stroke,"Color","Border")
     self:_text(f,options.Title or "Clark UI",14,"Accent",{Position=UDim2.fromOffset(12,8),Size=UDim2.new(1,-24,0,20)})
     self:_text(f,options.Content or "",12,"Text",{Position=UDim2.fromOffset(12,30),Size=UDim2.new(1,-24,0,36),TextWrapped=true,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
+    for i,action in ipairs(actions) do
+        local width=1/#actions
+        local b=self:_button(f,action.Name,{Position=UDim2.new((i-1)*width,8,0,74),Size=UDim2.new(width,-16,0,29)})
+        b.Activated:Connect(function() safe(action.Callback); if f.Parent then f:Destroy() end end)
+    end
     task.delay(math.clamp(tonumber(options.Duration) or 3,1,30),function() if f.Parent then f:Destroy() end end)
 end
 function Window:SetVisible(value)
     self.Root.Visible=not not value
 end
 function Window:Toggle() self:SetVisible(not self.Root.Visible) end
+function Window:Show() self:SetVisible(true) end
+function Window:Hide() self:SetVisible(false) end
+function Window:IsVisible() return self.Root.Visible end
+function Window:SetToggleKey(value)
+    local key=keyName(value)
+    if not key or key=="Escape" then return false,"Invalid menu key (Escape reserved)" end
+    self.MenuKey=key
+    if self.Floating then self.Floating.Text=key end
+    return true
+end
+function Window:SetTitle(value)
+    self.Title.Text=tostring(value)
+end
+function Window:SetDisplayOrder(value)
+    if type(value)~="number" then return false end
+    self.DisplayOrder=math.clamp(math.floor(value),0,100000)
+    self.Gui.DisplayOrder=self.DisplayOrder
+    return true
+end
 function Window:Destroy()
     if self.Destroyed then return end
     if self.Config.Enabled and self.ConfigReady and self.AutoSave and self.Dirty then
@@ -137,6 +182,18 @@ function Window:Destroy()
     self.Destroyed=true
     self.SaveRevision=self.SaveRevision+1
     self.Capture=nil
+    if self.Tabs then
+        for _,tab in ipairs(self.Tabs) do
+            for _,entry in ipairs(tab.Rows) do
+                local c=entry.Handle
+                if c then
+                    if c.Release then c.Release() end
+                    if c.Cleanup then safe(c.Cleanup) end
+                    for _,connection in ipairs(c.CustomConnections or {}) do connection:Disconnect() end
+                end
+            end
+        end
+    end
     for _,c in ipairs(self.Connections) do c:Disconnect() end
     self.Gui:Destroy()
     local i=table.find(Library.Windows,self)
@@ -193,7 +250,7 @@ function Library:CreateFileAdapter(config)
     for _,name in ipairs({"isfile","readfile","writefile","isfolder","makefolder"}) do
         if type(fs[name])~="function" then return nil,"Filesystem functions unavailable" end
     end
-    local path=folder.."/"..filename..".json"
+    local path=folder.."/"..filename..(config.PerPlace==true and ("_"..tostring(game.PlaceId)) or "")..".json"
     local adapter={Path=path,Kind="Local file"}
     function adapter:Load()
         local ok,result=pcall(function()
@@ -294,7 +351,7 @@ function Window:_apply(values)
         if value==nil then value=copy(control.Default) end
         if not control:Set(value,false) then control:Set(copy(control.Default),false) end
     end
-    if self.Config.ApplyCallbacks ~= false then
+    if self.Config.ApplyCallbacks ~= false and not self.GateLocked then
         for _,control in pairs(self.Flags) do
             if control.OnLoad then safe(control.OnLoad,copy(control.Value)) end
         end
@@ -446,9 +503,20 @@ function Window:_select(tab)
     end
     self.PageTitle.Text=tab.Name
     self.Search.Text=""
-    for _,entry in ipairs(tab.Rows) do entry.Frame.Visible=true end
+    tab:_reflow()
+end
+function Tab:_reflow()
+    local query=self.Window.ActiveTab==self and self.Window.Search.Text:lower() or ""
+    for i,entry in ipairs(self.Rows) do
+        entry.Frame.LayoutOrder=i
+        local matches=query=="" or string.find(entry.Name,query,1,true)~=nil
+        local hiddenBySection=entry.Section and entry.Section.Collapsed and query==""
+        entry.Frame.Visible=not entry.Hidden and not hiddenBySection and matches
+    end
 end
 function Window:CreateTab(name,icon)
+    if type(name)=="table" then icon=name.Icon or name.icon;name=name.Name or name.name end
+    name=name or "Tab"
     local t=setmetatable({Window=self,Name=tostring(name),Rows={}},Tab)
     t.Button=self:_button(self.Nav,(icon and tostring(icon).."   " or "")..t.Name,{Size=self.Compact and UDim2.fromOffset(106,36) or UDim2.new(1,0,0,38),TextXAlignment=Enum.TextXAlignment.Left},"Sidebar")
     local p=new("UIPadding",t.Button,{PaddingLeft=UDim.new(0,10)})
@@ -463,7 +531,7 @@ function Tab:_row(name,height)
     local w=self.Window
     local row=w:_box(self.Page,"Panel",{Size=UDim2.new(1,-3,0,height or 48),LayoutOrder=#self.Rows+1})
     corner(row,8)
-    table.insert(self.Rows,{Name=tostring(name):lower(),Frame=row})
+    table.insert(self.Rows,{Name=tostring(name or ""):lower(),Frame=row,Section=self.ActiveSection})
     return row
 end
 function Tab:_label(row,name,width)
@@ -471,16 +539,26 @@ function Tab:_label(row,name,width)
 end
 function Tab:_control(options,default,normalize,render,fire)
     local w=self.Window
-    local c={Default=copy(default),Value=copy(default),OnLoad=fire}
+    local c={Default=copy(default),Value=copy(default),OnLoad=fire,Observers={}}
     function c:Get() return copy(self.Value) end
     function c:Set(value, callback)
+        if self.Destroyed then return false end
         local ok,normalized=pcall(normalize,value)
         if not ok or normalized==nil then return false end
         self.Value=copy(normalized)
         render(self.Value)
-        if callback~=false then safe(fire,copy(self.Value)) end
+        if callback~=false and not w.GateLocked then
+            safe(fire,copy(self.Value))
+            for _,observer in pairs(self.Observers) do safe(observer,copy(self.Value)) end
+        end
         if options.Flag and w.Flags[options.Flag]==self then w:_schedule() end
         return true
+    end
+    function c:Reset(callback) return self:Set(copy(self.Default),callback) end
+    function c:OnChanged(fn)
+        assert(type(fn)=="function","Expected a callback")
+        local token={}; self.Observers[token]=fn
+        return {Disconnect=function() self.Observers[token]=nil end}
     end
     c:Set(default,false)
     if options.Flag then
@@ -492,7 +570,7 @@ function Tab:_control(options,default,normalize,render,fire)
             if profile and profile[options.Flag]~=nil then
                 w.Applying=true
                 c:Set(profile[options.Flag],false)
-                if w.Config.ApplyCallbacks~=false then safe(c.OnLoad,copy(c.Value)) end
+                if w.Config.ApplyCallbacks~=false and not w.GateLocked then safe(c.OnLoad,copy(c.Value)) end
                 w.Applying=false
             end
         end
@@ -500,10 +578,34 @@ function Tab:_control(options,default,normalize,render,fire)
     return c
 end
 function Tab:CreateSection(name)
-    local row=self:_row(name,27)
+    local opts=type(name)=="table" and name or {Name=name}
+    local title=tostring(opts.Name or opts.Title or "Section")
+    local row=self:_row(title,29)
+    self.Rows[#self.Rows].Section=nil
+    local section={Collapsed=opts.Collapsed==true}
+    self.ActiveSection=section
     row.BackgroundTransparency=1
-    local l=self.Window:_text(row,string.upper(tostring(name)),11,"Muted",{Position=UDim2.fromOffset(5,0),Size=UDim2.fromScale(1,1)})
-    return {Set=function(_,s) l.Text=tostring(s) end}
+    local w=self.Window
+    local l=w:_text(row,string.upper(title),11,"Muted",{Position=UDim2.fromOffset(5,0),Size=UDim2.new(1,-35,1,0)})
+    local button=w:_button(row,"",{AnchorPoint=Vector2.new(1,0),Position=UDim2.fromScale(1,0),Size=UDim2.fromOffset(34,29),BackgroundTransparency=1})
+    local handle={Section=section}
+    function handle:SetCollapsed(v)
+        section.Collapsed=not not v
+        button.Text=section.Collapsed and "+" or "−"
+        self.TabRef:_reflow()
+    end
+    handle.TabRef=self
+    function handle:IsCollapsed() return section.Collapsed end
+    function handle:Set(value) title=tostring(value);l.Text=string.upper(title) end
+    button.Visible=opts.Collapsible~=false
+    w:_connect(button.Activated,function() handle:SetCollapsed(not section.Collapsed) end)
+    handle:SetCollapsed(section.Collapsed)
+    return handle
+end
+function Tab:CreateDivider()
+    local row=self:_row("Divider",12);row.BackgroundTransparency=1
+    self.Window:_box(row,"Border",{Position=UDim2.new(0,4,0.5,0),Size=UDim2.new(1,-8,0,1)})
+    return {}
 end
 function Tab:CreateLabel(name)
     local row=self:_row(name,42)
@@ -556,7 +658,7 @@ function Tab:CreateSlider(o)
     end,o.Callback)
     local held=nil
     local function update(x)
-        if hit.AbsoluteSize.X<=0 then return end
+        if c.Locked or w.GateLocked or hit.AbsoluteSize.X<=0 then return end
         c:Set(min+math.clamp((x-hit.AbsolutePosition.X)/hit.AbsoluteSize.X,0,1)*(max-min))
     end
     w:_connect(hit.InputBegan,function(i)
@@ -645,10 +747,16 @@ function Tab:CreateInput(o)
         Text="",PlaceholderText=o.PlaceholderText or "Enter text",TextSize=13,Font=Enum.Font.Gotham,ClearTextOnFocus=false})
     corner(b,7); w:_track(b,"BackgroundColor3","Control"); w:_track(b,"TextColor3","Text"); w:_track(b,"PlaceholderColor3","Muted")
     local c=self:_control(o,tostring(o.CurrentValue or ""),function(v)
-        if type(v)=="string" then return string.sub(v,1,o.MaxLength or 500) end
+        if type(v)=="string" then
+            if o.NumbersOnly and v~="" and tonumber(v)==nil then return nil end
+            return string.sub(v,1,o.MaxLength or 500)
+        end
     end,function(v) b.Text=v end,o.Callback)
     w:_connect(b.FocusLost,function(enter)
-        if not o.EnterOnly or enter then c:Set(b.Text); if o.RemoveTextAfterFocusLost then b.Text="" end else b.Text=c.Value end
+        if not o.EnterOnly or enter then
+            if not c:Set(b.Text) then b.Text=c.Value
+            elseif o.RemoveTextAfterFocusLost then b.Text="" end
+        else b.Text=c.Value end
     end)
     return c
 end
@@ -656,8 +764,14 @@ function Tab:CreateKeybind(o)
     local w=self.Window; local row=self:_row(o.Name,48); self:_label(row,o.Name)
     local b=w:_button(row,"",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-10,0.5,0),Size=UDim2.new(0.43,0,0,34)})
     local c=self:_control(o,keyName(o.CurrentKeybind) or "F",keyName,function(v) b.Text=v end,o.ChangedCallback)
+    local held=false
     w:_connect(b.Activated,function()
-        if UIS.TouchEnabled and not UIS.KeyboardEnabled then safe(o.Callback,c.Value); return end
+        if c.Locked or w.GateLocked then return end
+        if UIS.TouchEnabled and not UIS.KeyboardEnabled then
+            if o.HoldToInteract then safe(o.Callback,true); task.defer(function() safe(o.Callback,false) end)
+            else safe(o.Callback,c.Value) end
+            return
+        end
         if w.Capture then w.Capture(nil) end
         b.Text="Press a key..."
         w.Capture=function(key)
@@ -666,8 +780,16 @@ function Tab:CreateKeybind(o)
         end
     end)
     w:_connect(UIS.InputBegan,function(i,processed)
-        if not processed and not UIS:GetFocusedTextBox() and not w.Capture and not w.CaptureConsumed and i.UserInputType==Enum.UserInputType.Keyboard and i.KeyCode.Name==c.Value then safe(o.Callback,c.Value) end
+        if not c.Locked and not w.GateLocked and not processed and not UIS:GetFocusedTextBox() and not w.Capture and not w.CaptureConsumed and i.UserInputType==Enum.UserInputType.Keyboard and i.KeyCode.Name==c.Value then
+            if o.HoldToInteract then if not held then held=true; safe(o.Callback,true) end
+            else safe(o.Callback,c.Value) end
+        end
     end)
+    w:_connect(UIS.InputEnded,function(i)
+        if held and i.KeyCode.Name==c.Value then held=false; safe(o.Callback,false) end
+    end)
+    w:_connect(UIS.WindowFocusReleased,function() if held then held=false;safe(o.Callback,false) end end)
+    c.Release=function() if held then held=false;safe(o.Callback,false) end end
     return c
 end
 function Tab:CreateColorPicker(o)
@@ -705,7 +827,7 @@ function Tab:CreateColorPicker(o)
     for i,ch in ipairs(channels) do
         local held
         local function update(x)
-            if ch.hit.AbsoluteSize.X<=0 then return end
+            if c.Locked or w.GateLocked or ch.hit.AbsoluteSize.X<=0 then return end
             local v=c:Get(); v[i]=math.round(math.clamp((x-ch.hit.AbsolutePosition.X)/ch.hit.AbsoluteSize.X,0,1)*255)/255; c:Set(v)
         end
         w:_connect(ch.hit.InputBegan,function(input)
@@ -760,6 +882,183 @@ function Window:CreateConfigTab(name)
     return t
 end
 
+-- Optional loading card and local-only access prompt. Not authentication.
+function Window:CreateSettingsTab(name)
+    local tab=self:CreateTab(name or "UI Settings","⚙")
+    local names={}
+    for themeName in pairs(Library.Themes) do table.insert(names,themeName) end
+    table.sort(names)
+    tab:CreateSection("Appearance")
+    tab:CreateDropdown({Name="Theme",Options=names,CurrentOption="Dark",Callback=function(value) self:SetTheme(value) end})
+    tab:CreateColorPicker({Name="Accent",Color=self.Theme.Accent,Callback=function(value)
+        local theme=table.clone(self.Theme);theme.Accent=value;self:SetTheme(theme)
+    end})
+    tab:CreateKeybind({Name="Menu key",CurrentKeybind=self.MenuKey,ChangedCallback=function(value) self:SetToggleKey(value) end})
+    tab:CreateToggle({Name="Floating button",CurrentValue=self.Floating.Visible,Callback=function(value) self.Floating.Visible=value end})
+    tab:CreateButton({Name="Hide menu",Callback=function() self:Hide() end})
+    return tab
+end
+function Window:_showLoading(o)
+    if not o.LoadingTitle and not o.LoadingSubtitle then return end
+    local overlay=self:_box(self.Root,"Background",{Size=UDim2.fromScale(1,1),ZIndex=80,Active=true})
+    self:_text(overlay,o.LoadingTitle or "Loading",22,"Accent",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.44),Size=UDim2.new(1,-24,0,32),TextXAlignment=Enum.TextXAlignment.Center,ZIndex=81})
+    self:_text(overlay,o.LoadingSubtitle or "",13,"Muted",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.56),Size=UDim2.new(1,-24,0,28),TextXAlignment=Enum.TextXAlignment.Center,ZIndex=81})
+    task.delay(math.clamp(tonumber(o.LoadingDuration) or 0.8,0.1,10),function() if overlay.Parent then overlay:Destroy() end end)
+end
+function Window:_showKeyGate(settings)
+    settings=settings or {}
+    local keys=settings.Key or settings.Keys
+    if type(keys)=="string" then keys={keys} end
+    assert(type(keys)=="table" and #keys>0,"KeySystem requires local KeySettings.Key")
+    self.GateLocked=true
+    local overlay=self:_box(self.Root,"Background",{Size=UDim2.fromScale(1,1),ZIndex=60,Active=true})
+    local card=self:_box(overlay,"Panel",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.new(0.85,0,0,185),ZIndex=61});corner(card,10)
+    self:_text(card,settings.Title or "Access key",18,"Accent",{Position=UDim2.fromOffset(14,10),Size=UDim2.new(1,-28,0,28),ZIndex=62})
+    self:_text(card,settings.Note or settings.Subtitle or "Enter your key to open this UI.",12,"Muted",{Position=UDim2.fromOffset(14,43),Size=UDim2.new(1,-28,0,32),TextWrapped=true,ZIndex=62})
+    local input=new("TextBox",card,{Position=UDim2.fromOffset(14,81),Size=UDim2.new(1,-28,0,36),Text="",PlaceholderText="Key",ClearTextOnFocus=false,BorderSizePixel=0,Font=Enum.Font.Gotham,TextSize=14,ZIndex=62})
+    corner(input,6);self:_track(input,"TextColor3","Text");self:_track(input,"BackgroundColor3","Control");self:_track(input,"PlaceholderColor3","Muted")
+    local submit=self:_button(card,"Unlock",{Position=UDim2.fromOffset(14,126),Size=UDim2.new(1,-28,0,40),ZIndex=62},"Accent")
+    local function check()
+        if not self.GateLocked then return end
+        if not table.find(keys,input.Text) then self:Notify({Title="Access key",Content="Incorrect key"});return end
+        self.GateLocked=false
+        overlay:Destroy()
+        if self.ConfigReady and self.Config.ApplyCallbacks~=false and self.AutoLoad then
+            for _,c in pairs(self.Flags) do safe(c.OnLoad,copy(c.Value)) end
+        end
+        safe(settings.Callback)
+    end
+    self:_connect(submit.Activated,check)
+    self:_connect(input.FocusLost,function(enter) if enter then check() end end)
+end
+
+-- Shared element controls: visibility, lock, moving, deletion, local custom widgets.
+function Tab:CreateCustom(o)
+    local w=self.Window
+    local row=self:_row(o.Name or o.name or "Custom",math.clamp(tonumber(o.Height or o.height) or 48,24,500))
+    local initial=o.CurrentValue
+    if initial==nil then initial=o.Value end
+    if initial==nil then initial=o.value end
+    assert(type(initial)=="string" or type(initial)=="number" or type(initial)=="boolean","Custom control requires a primitive value")
+    if not o.Flag then o.Flag=o.flag end
+    local update=o.Update or o.update
+    local render=o.Render or o.render
+    local ready=false
+    local c=self:_control(o,initial,function(v) if type(v)==type(initial) then return v end end,function(v)
+        if ready then safe(update,row,v,w.Theme) end
+    end,o.Callback or o.callback)
+    c.CustomConnections={}
+    function c:Connect(signal,callback)
+        local connection=signal:Connect(function(...)
+            if not self.Locked and not self.Destroyed and not w.GateLocked then safe(callback,...) end
+        end)
+        table.insert(self.CustomConnections,connection)
+        return connection
+    end
+    if type(render)=="function" then
+        local ok,cleanup=pcall(render,row,c,w.Theme)
+        if ok then c.Cleanup=cleanup else warn("[ClarkUI] Custom render: "..tostring(cleanup)) end
+    end
+    ready=true; safe(update,row,c.Value,w.Theme)
+    table.insert(w.Refreshers,function() safe(update,row,c.Value,w.Theme) end)
+    return c
+end
+function Tab:Select() self.Window:_select(self) end
+function Tab:SetName(name)
+    self.Name=tostring(name)
+    self.Button.Text=self.Name
+    if self.Window.ActiveTab==self then self.Window.PageTitle.Text=self.Name end
+end
+
+local function decorate(tab,c,entry,options,connections,refreshers)
+    local w=tab.Window
+    local frame=entry.Frame
+    c.Frame=frame
+    c.Locked=false
+    c.Destroyed=false
+    c._entry=entry
+    local lock=w:_button(frame,"Locked",{Size=UDim2.fromScale(1,1),ZIndex=40,BackgroundTransparency=0.16,Visible=false},"Panel")
+    function c:Lock(message)
+        self.Locked=true
+        lock.Text=tostring(message or "Locked")
+        lock.Visible=true
+        if self.Release then self.Release() end
+        return self
+    end
+    function c:Unlock() self.Locked=false;lock.Visible=false;return self end
+    function c:SetVisible(value) entry.Hidden=not value;tab:_reflow();return self end
+    function c:Hide() return self:SetVisible(false) end
+    function c:Show() return self:SetVisible(true) end
+    function c:MoveTo(index)
+        local old=table.find(tab.Rows,entry)
+        if old then
+            table.remove(tab.Rows,old)
+            index=math.clamp(math.floor(tonumber(index) or old),1,#tab.Rows+1)
+            table.insert(tab.Rows,index,entry);tab:_reflow()
+        end
+        return self
+    end
+    function c:MoveToTop() return self:MoveTo(1) end
+    function c:MoveToBottom() return self:MoveTo(#tab.Rows) end
+    function c:MoveUp() return self:MoveTo((table.find(tab.Rows,entry) or 1)-1) end
+    function c:MoveDown() return self:MoveTo((table.find(tab.Rows,entry) or 1)+1) end
+    function c:Destroy()
+        if self.Destroyed then return end
+        self.Destroyed=true
+        if self.Release then self.Release() end
+        if self.Cleanup then safe(self.Cleanup) end
+        for _,connection in ipairs(self.CustomConnections or {}) do connection:Disconnect() end
+        for _,connection in ipairs(connections) do
+            connection:Disconnect()
+            local i=table.find(w.Connections,connection); if i then table.remove(w.Connections,i) end
+        end
+        for _,refresh in ipairs(refreshers) do
+            local i=table.find(w.Refreshers,refresh);if i then table.remove(w.Refreshers,i) end
+        end
+        if type(options)=="table" and options.Flag and w.Flags[options.Flag]==self then w.Flags[options.Flag]=nil end
+        local i=table.find(tab.Rows,entry);if i then table.remove(tab.Rows,i) end
+        if self.Section then
+            if tab.ActiveSection==self.Section then tab.ActiveSection=nil end
+            for _,other in ipairs(tab.Rows) do if other.Section==self.Section then other.Section=nil end end
+        end
+        frame:Destroy();tab:_reflow()
+        self.Page=nil
+    end
+    if type(options)=="table" then
+        if options.Visible==false then c:Hide() end
+        if options.Locked==true then c:Lock(options.LockReason) end
+    end
+    entry.Handle=c
+    tab:_reflow()
+    return c
+end
+for _,method in ipairs({"CreateSection","CreateDivider","CreateLabel","CreateParagraph","CreateButton","CreateToggle","CreateSlider","CreateDropdown","CreateInput","CreateKeybind","CreateColorPicker","CreateCustom"}) do
+    local original=Tab[method]
+    Tab[method]=function(self,options,...)
+        local w=self.Window
+        local nc,nr=#w.Connections,#w.Refreshers
+        local rowIndex=#self.Rows+1
+        local handle=original(self,options,...)
+        local connections,refreshers={},{}
+        for i=nc+1,#w.Connections do table.insert(connections,w.Connections[i]) end
+        for i=nr+1,#w.Refreshers do table.insert(refreshers,w.Refreshers[i]) end
+        return decorate(self,handle,self.Rows[rowIndex],options,connections,refreshers)
+    end
+end
+function Tab:Destroy()
+    local w=self.Window
+    while #self.Rows>0 do
+        local entry=self.Rows[#self.Rows]
+        if entry.Handle then entry.Handle:Destroy() else table.remove(self.Rows) end
+    end
+    self.Button:Destroy();self.Page:Destroy()
+    local i=table.find(w.Tabs,self);if i then table.remove(w.Tabs,i) end
+    if w.ActiveTab==self then
+        w.ActiveTab=nil
+        if w.Tabs[1] then w:_select(w.Tabs[1]) else w.PageTitle.Text="" end
+    end
+end
+
 function Library:CreateWindow(o)
     o=o or {}
     local config=table.clone(o.ConfigurationSaving or {})
@@ -783,14 +1082,31 @@ function Library:CreateWindow(o)
         Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
         player=Players.LocalPlayer
     end
-    local gui=new("ScreenGui",o.Parent or player:WaitForChild("PlayerGui"),{Name="ClarkUI",ResetOnSpawn=false,IgnoreGuiInset=false,DisplayOrder=o.DisplayOrder or 50,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+    local playerGui=player:WaitForChild("PlayerGui")
+    local parent=playerGui
+    if o.Parent and (o.Parent==playerGui or o.Parent:IsDescendantOf(playerGui)) then parent=o.Parent end
+    local gui=new("ScreenGui",parent,{Name="ClarkUI",ResetOnSpawn=false,IgnoreGuiInset=false,DisplayOrder=math.clamp(tonumber(o.DisplayOrder) or 10000,0,100000),ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
     w.Gui=gui
+    w.DisplayOrder=gui.DisplayOrder
+    w.MenuKey=keyName(o.ToggleKey) or "K"
+    if w.MenuKey=="Escape" then w.MenuKey="K" end
+    w.KeepOpenOnEscape=o.KeepOpenOnEscape~=false
+    if w.KeepOpenOnEscape then
+        -- Keep the local ScreenGui alive and above experience GUIs.
+        -- Roblox's own system menu is a different layer and is never modified.
+        w:_connect(GuiService.MenuOpened,function()
+            if not w.Destroyed then gui.Enabled=true; gui.DisplayOrder=w.DisplayOrder end
+        end)
+        w:_connect(GuiService.MenuClosed,function()
+            if not w.Destroyed then gui.Enabled=true; gui.DisplayOrder=w.DisplayOrder end
+        end)
+    end
     local root=w:_box(gui,"Background",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(680,460),ClipsDescendants=true})
     w.Root=root; corner(root,13)
     local stroke=new("UIStroke",root,{Thickness=1}); w:_track(stroke,"Color","Border")
     local header=w:_box(root,"Sidebar",{Size=UDim2.new(1,0,0,48)})
     local logo=w:_box(header,"Accent",{Position=UDim2.fromOffset(13,14),Size=UDim2.fromOffset(5,20)}); corner(logo,3)
-    w:_text(header,o.Name or "Clark UI",17,"Text",{Position=UDim2.fromOffset(27,0),Size=UDim2.new(1,-122,1,0),Font=Enum.Font.GothamBold})
+    w.Title=w:_text(header,o.Name or o.name or "Clark UI",17,"Text",{Position=UDim2.fromOffset(27,0),Size=UDim2.new(1,-122,1,0),Font=Enum.Font.GothamBold})
     local min=w:_button(header,"—",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-48,0.5,0),Size=UDim2.fromOffset(36,32)})
     local close=w:_button(header,"×",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-8,0.5,0),Size=UDim2.fromOffset(36,32)})
     w:_connect(min.Activated,function() w:SetVisible(false) end)
@@ -808,15 +1124,15 @@ function Library:CreateWindow(o)
     w.Content=w:_box(main,nil,{Position=UDim2.fromOffset(0,42),Size=UDim2.new(1,0,1,-42)})
     w:_connect(search:GetPropertyChangedSignal("Text"),function()
         if not w.ActiveTab then return end
-        local query=search.Text:lower()
-        for _,entry in ipairs(w.ActiveTab.Rows) do entry.Frame.Visible=query=="" or string.find(entry.Name,query,1,true)~=nil end
+        w.ActiveTab:_reflow()
     end)
     local floating=w:_button(gui,"UI",{AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,8,1,-8),Size=UDim2.fromOffset(48,44)},"Accent")
     floating.ZIndex=10; floating.Visible=o.FloatingButton~=false
     w:_connect(floating.Activated,function() w:Toggle() end)
     w.Notices=w:_box(gui,nil,{AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-12,1,-12),Size=UDim2.fromOffset(260,240)})
     local nl=layout(w.Notices,6); nl.VerticalAlignment=Enum.VerticalAlignment.Bottom
-    local key=keyName(o.ToggleKey) or "RightShift"
+    w.Floating=floating
+    floating.Text=w.MenuKey
     w:_connect(UIS.InputBegan,function(i,processed)
         if w.Capture and i.UserInputType==Enum.UserInputType.Keyboard and i.KeyCode~=Enum.KeyCode.Unknown then
             w.CaptureConsumed=true
@@ -824,7 +1140,7 @@ function Library:CreateWindow(o)
             task.defer(function() w.CaptureConsumed=false end)
             return
         end
-        if not processed and not UIS:GetFocusedTextBox() and i.KeyCode.Name==key then w:Toggle() end
+        if not processed and not UIS:GetFocusedTextBox() and i.KeyCode.Name==w.MenuKey then w:Toggle() end
     end)
     local function resize()
         local camera=Workspace.CurrentCamera
@@ -887,7 +1203,10 @@ function Library:CreateWindow(o)
     if storageWarning then
         w:Notify({Title="Config storage",Content=storageWarning.."; using session memory",Duration=5})
     end
+    if o.KeySystem==true then w:_showKeyGate(o.KeySettings) end
+    w:_showLoading(o)
     if config.CreateConfigTab==true then w:CreateConfigTab(config.ConfigTabName or "Configs") end
+    if o.CreateSettingsTab==true then w:CreateSettingsTab("UI Settings") end
     -- Initialize explicitly after the controls; optional deferred fallback.
     if config.AutoInitialize~=false then
         task.defer(function()
@@ -925,6 +1244,17 @@ function Library:CreateConfigTab(name)
     local w=self.Windows[#self.Windows]
     if not w then return nil,"No window" end
     return w:CreateConfigTab(name)
+end
+function Library:SetTheme(theme)
+    local w=self.Windows[#self.Windows]; if w then return w:SetTheme(theme) end
+    return false
+end
+function Library:Toggle()
+    local w=self.Windows[#self.Windows]; if w then w:Toggle() end
+end
+function Library:SetToggleKey(key)
+    local w=self.Windows[#self.Windows]; if w then return w:SetToggleKey(key) end
+    return false
 end
 function Library:Destroy()
     for i=#self.Windows,1,-1 do self.Windows[i]:Destroy() end
