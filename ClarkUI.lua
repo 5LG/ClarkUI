@@ -1,4 +1,4 @@
--- Clark UI 3.2 | Standalone Luau UI
+-- Clark UI 3.3 | Standalone Luau UI
 -- Load with loadstring(source)() or use as a ModuleScript.
 -- Local configuration files use optional host-provided filesystem functions.
 -- No networking, external libraries, or server script required for local storage.
@@ -9,7 +9,7 @@ local Http = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
 local GuiService = game:GetService("GuiService")
 
-local Library = { Version = "3.2.0", Windows = {}, Themes = {} }
+local Library = { Version = "3.3.0", Windows = {}, Themes = {} }
 Library.Themes.Dark = {
     Background = Color3.fromRGB(16,16,22), Sidebar = Color3.fromRGB(21,20,29),
     Panel = Color3.fromRGB(27,26,36), Control = Color3.fromRGB(38,36,49),
@@ -32,6 +32,36 @@ Library.Themes.Ocean=palette({71,161,255},{13,19,29},{23,32,46},{35,48,66})
 Library.Themes.Forest=palette({90,204,141},{13,24,20},{23,39,30},{37,60,48})
 Library.Themes.Rose=palette({249,116,159},{26,15,24},{39,27,39},{59,41,55})
 Library.Themes.Slate=palette({168,185,215},{20,24,30},{32,37,46},{46,54,68})
+-- Localized presentation only. Flags, option values and configuration names remain unchanged.
+Library.Translations={
+    ar={
+        ["NAVIGATION"]="التبويبات",["Main"]="الرئيسية",["Settings"]="الإعدادات",
+        ["UI Settings"]="إعدادات الواجهة",["Configs"]="ملفات الإعدادات",
+        ["General"]="عام",["Appearance"]="المظهر",["Profiles"]="ملفات الإعدادات",
+        ["Profile"]="ملف الإعدادات",["New name"]="الاسم الجديد",["Profile name"]="اسم الملف",
+        ["Search controls"]="ابحث في القائمة",["Select"]="اختر",["Enter text"]="أدخل النص",
+        ["Theme"]="الثيم",["Accent"]="لون التمييز",["Menu key"]="زر القائمة",
+        ["Floating button"]="الزر العائم",["Animations"]="الحركات",["Hide menu"]="إخفاء القائمة",
+        ["Auto save"]="الحفظ التلقائي",["Auto load on startup"]="التحميل التلقائي عند التشغيل",
+        ["Save active"]="حفظ الملف الحالي",["Load selected"]="تحميل الملف المحدد",
+        ["Create profile"]="إنشاء ملف",["Rename selected"]="تغيير اسم الملف",
+        ["Delete selected"]="حذف الملف المحدد",["Reset active to defaults"]="استعادة الإعدادات الافتراضية",
+        ["Config JSON"]="إعدادات JSON",["Paste or select text"]="ألصق النص أو حدده",
+        ["Export to text"]="تصدير كنص",["Import from text"]="استيراد من نص",
+        ["Configuration"]="الإعدادات",["Config error"]="خطأ في الإعدادات",
+        ["Config unavailable"]="الإعدادات غير متاحة",["Config storage"]="تخزين الإعدادات",
+        ["Configuration saving is disabled"]="حفظ الإعدادات معطّل",
+        ["Save, load or share your UI preferences. Profile names: letters, numbers, _ or -."]="احفظ إعداداتك أو حمّلها أو شاركها. استخدم حروفًا إنجليزية أو أرقامًا في اسم الملف.",
+        ["Done"]="تم",["Failed"]="فشلت العملية",["Saved"]="تم الحفظ",
+        ["Saved locally"]="تم الحفظ محليًا",["Session only"]="داخل الجلسة فقط",
+        ["Local file"]="ملف محلي",["Custom adapter"]="تخزين مخصص",
+        ["Press a key..."]="اضغط مفتاحًا...",["Locked"]="مقفل",["Loading"]="جارٍ التحميل",
+        ["Access key"]="مفتاح الدخول",["Enter your key to open this UI."]="أدخل المفتاح لفتح الواجهة.",
+        ["Key"]="المفتاح",["Unlock"]="فتح",["Incorrect key"]="المفتاح غير صحيح",
+        ["Dark"]="داكن",["Default"]="افتراضي",["Amethyst"]="بنفسجي",["Ocean"]="محيط",
+        ["Forest"]="أخضر",["Rose"]="وردي",["Slate"]="رمادي",["UI"]="القائمة",
+    }
+}
 local Window, Tab = {}, {}
 Window.__index, Tab.__index = Window, Tab
 local function new(class, parent, props)
@@ -89,21 +119,42 @@ function Window:_box(parent, role, props)
     if role then self:_track(obj,"BackgroundColor3",role) else obj.BackgroundTransparency = 1 end
     return obj
 end
+function Window:Translate(value)
+    local raw=tostring(value or "")
+    local custom=self.Translations or {}
+    if type(custom[raw])=="string" then return custom[raw] end
+    local dictionary=Library.Translations[self.Language]
+    if dictionary and dictionary[raw] then return dictionary[raw] end
+    if self.Language=="ar" then
+        for prefix,translation in pairs({["Active: "]="الحالي: ",["Storage: "]="التخزين: ",["Loaded "]="تم التحميل: "}) do
+            if string.sub(raw,1,#prefix)==prefix then return translation..self:Translate(string.sub(raw,#prefix+1)) end
+        end
+    end
+    return raw
+end
+function Window:_textDirection(obj)
+    -- Auto keeps English terms/numbers in the correct direction inside Arabic text.
+    pcall(function() obj.TextDirection=Enum.TextDirection.Auto end)
+    if self.RTL and obj.TextXAlignment==Enum.TextXAlignment.Left then obj.TextXAlignment=Enum.TextXAlignment.Right end
+    return obj
+end
 function Window:_text(parent, value, size, role, props)
     local obj = new("TextLabel",parent,{
-        BackgroundTransparency=1, Text=tostring(value or ""), TextSize=size or 13,
+        BackgroundTransparency=1, Text=self:Translate(value), TextSize=size or 13,
         TextXAlignment=Enum.TextXAlignment.Left, Font=Enum.Font.GothamMedium,
         TextTruncate=Enum.TextTruncate.AtEnd,
     })
     for k,v in pairs(props or {}) do obj[k]=v end
+    self:_textDirection(obj)
     return self:_track(obj,"TextColor3",role or "Text")
 end
 function Window:_button(parent, value, props, role)
     local b = new("TextButton",parent,{
-        Text=tostring(value or ""),TextSize=13,Font=Enum.Font.GothamMedium,
+        Text=self:Translate(value),TextSize=13,Font=Enum.Font.GothamMedium,
         BorderSizePixel=0,AutoButtonColor=false,
     })
     for k,v in pairs(props or {}) do b[k]=v end
+    self:_textDirection(b)
     self:_track(b,"BackgroundColor3",role or "Control")
     self:_track(b,"TextColor3","Text")
     corner(b,7)
@@ -115,7 +166,10 @@ function Window:_connect(signal, cb)
     return c
 end
 function Window:_animate(obj, props)
-    Tween:Create(obj,TweenInfo.new(0.15,Enum.EasingStyle.Quad),props):Play()
+    if self.Animations==false then for k,v in pairs(props) do obj[k]=v end; return nil end
+    local animation=Tween:Create(obj,TweenInfo.new(self.AnimationDuration or 0.14,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),props)
+    animation:Play()
+    return animation
 end
 function Window:SetTheme(theme)
     if type(theme)=="string" then theme=Library.Themes[theme] end
@@ -152,12 +206,44 @@ function Window:Notify(options)
     task.delay(math.clamp(tonumber(options.Duration) or 3,1,30),function() if f.Parent then f:Destroy() end end)
 end
 function Window:SetVisible(value)
-    self.Root.Visible=not not value
+    if self.Destroyed then return end
+    local visible=not not value
+    if visible==self.MenuVisible then return end
+    self.MenuVisible=visible
+    self.VisibilityRevision=(self.VisibilityRevision or 0)+1
+    local rev=self.VisibilityRevision
+    if self.VisibilityTween then pcall(function() self.VisibilityTween:Cancel() end) end
+    if self.Animations==false or not self.WindowScale then
+        self.Root.Visible=visible
+        if self.WindowScale then self.WindowScale.Scale=1 end
+        return
+    end
+    if visible then
+        if not self.Root.Visible then self.WindowScale.Scale=0.96 end
+        self.Root.Visible=true
+        self.VisibilityTween=self:_animate(self.WindowScale,{Scale=1})
+    else
+        self.VisibilityTween=self:_animate(self.WindowScale,{Scale=0.96})
+        task.delay(self.AnimationDuration,function()
+            if not self.Destroyed and self.VisibilityRevision==rev and not self.MenuVisible then
+                self.Root.Visible=false; self.WindowScale.Scale=1
+            end
+        end)
+    end
 end
-function Window:Toggle() self:SetVisible(not self.Root.Visible) end
+function Window:Toggle() self:SetVisible(not self:IsVisible()) end
 function Window:Show() self:SetVisible(true) end
 function Window:Hide() self:SetVisible(false) end
-function Window:IsVisible() return self.Root.Visible end
+function Window:IsVisible() return self.MenuVisible==true end
+function Window:SetAnimations(value)
+    self.Animations=value~=false
+    if not self.Animations then
+        self.VisibilityRevision=(self.VisibilityRevision or 0)+1
+        if self.VisibilityTween then pcall(function() self.VisibilityTween:Cancel() end) end
+        if self.WindowScale then self.WindowScale.Scale=1 end
+        self.Root.Visible=self.MenuVisible
+    end
+end
 function Window:SetToggleKey(value)
     local key=keyName(value)
     if not key or key=="Escape" then return false,"Invalid menu key (Escape reserved)" end
@@ -171,8 +257,31 @@ function Window:SetFloatingButton(value)
     end
     return self.IsMobile
 end
+function Window:_floatingBounds()
+    local bounds=self.Gui.AbsoluteSize
+    if not bounds or bounds.X<60 or bounds.Y<60 then
+        bounds=Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(800,600)
+    end
+    return math.max(1,bounds.X-64),math.max(1,bounds.Y-60)
+end
+function Window:_positionFloating()
+    if not self.Floating then return end
+    local maxX,maxY=self:_floatingBounds()
+    local position=self.FloatingPosition
+    self.Floating.Position=UDim2.fromOffset(8+position.X*maxX,8+position.Y*maxY)
+end
+function Window:SetFloatingPosition(x,y)
+    if type(x)=="table" or typeof(x)=="Vector2" then y=x.Y; x=x.X end
+    if type(x)~="number" or type(y)~="number" or x~=x or y~=y then return false end
+    self.FloatingPosition={X=math.clamp(x,0,1),Y=math.clamp(y,0,1)}
+    self:_positionFloating()
+    return true
+end
+function Window:GetFloatingPosition()
+    return self.FloatingPosition.X,self.FloatingPosition.Y
+end
 function Window:SetTitle(value)
-    self.Title.Text=tostring(value)
+    self.Title.Text=self:Translate(value)
 end
 function Window:GetGuiLayer()
     return self.GuiLayer,self.GuiLayerWarning
@@ -510,7 +619,7 @@ function Window:_select(tab)
         t.Button.BackgroundColor3=t==tab and self.Theme.Control or self.Theme.Sidebar
         t.Button.TextColor3=t==tab and self.Theme.Accent or self.Theme.Muted
     end
-    self.PageTitle.Text=tab.Name
+    self.PageTitle.Text=self:Translate(tab.Name)
     self.Search.Text=""
     tab:_reflow()
 end
@@ -518,7 +627,7 @@ function Tab:_reflow()
     local query=self.Window.ActiveTab==self and self.Window.Search.Text:lower() or ""
     for i,entry in ipairs(self.Rows) do
         entry.Frame.LayoutOrder=i
-        local matches=query=="" or string.find(entry.Name,query,1,true)~=nil
+        local matches=query=="" or string.find(entry.Name,query,1,true)~=nil or string.find(entry.LocalizedName or "",query,1,true)~=nil
         local hiddenBySection=entry.Section and entry.Section.Collapsed and query==""
         entry.Frame.Visible=not entry.Hidden and not hiddenBySection and matches
     end
@@ -527,8 +636,8 @@ function Window:CreateTab(name,icon)
     if type(name)=="table" then icon=name.Icon or name.icon;name=name.Name or name.name end
     name=name or "Tab"
     local t=setmetatable({Window=self,Name=tostring(name),Rows={}},Tab)
-    t.Button=self:_button(self.Nav,(icon and tostring(icon).."   " or "")..t.Name,{Size=self.Compact and UDim2.fromOffset(106,36) or UDim2.new(1,0,0,38),TextXAlignment=Enum.TextXAlignment.Left},"Sidebar")
-    local p=new("UIPadding",t.Button,{PaddingLeft=UDim.new(0,10)})
+    t.Button=self:_button(self.Nav,(icon and tostring(icon).."   " or "")..self:Translate(t.Name),{Size=self.Compact and UDim2.fromOffset(106,36) or UDim2.new(1,0,0,38),TextXAlignment=Enum.TextXAlignment.Left},"Sidebar")
+    local p=new("UIPadding",t.Button,{PaddingLeft=UDim.new(0,10),PaddingRight=UDim.new(0,10)})
     t.Page=scrolling(self.Content,{Size=UDim2.fromScale(1,1),Visible=false})
     pad(t.Page,4); layout(t.Page,8)
     table.insert(self.Tabs,t)
@@ -540,7 +649,7 @@ function Tab:_row(name,height)
     local w=self.Window
     local row=w:_box(self.Page,"Panel",{Size=UDim2.new(1,-3,0,height or 48),LayoutOrder=#self.Rows+1})
     corner(row,8)
-    table.insert(self.Rows,{Name=tostring(name or ""):lower(),Frame=row,Section=self.ActiveSection})
+    table.insert(self.Rows,{Name=tostring(name or ""):lower(),LocalizedName=w:Translate(name):lower(),Frame=row,Section=self.ActiveSection})
     return row
 end
 function Tab:_label(row,name,width)
@@ -595,7 +704,7 @@ function Tab:CreateSection(name)
     self.ActiveSection=section
     row.BackgroundTransparency=1
     local w=self.Window
-    local l=w:_text(row,string.upper(title),11,"Muted",{Position=UDim2.fromOffset(5,0),Size=UDim2.new(1,-35,1,0)})
+    local l=w:_text(row,w.RTL and title or string.upper(title),11,"Muted",{Position=UDim2.fromOffset(5,0),Size=UDim2.new(1,-35,1,0)})
     local button=w:_button(row,"",{AnchorPoint=Vector2.new(1,0),Position=UDim2.fromScale(1,0),Size=UDim2.fromOffset(34,29),BackgroundTransparency=1})
     local handle={Section=section}
     function handle:SetCollapsed(v)
@@ -605,7 +714,7 @@ function Tab:CreateSection(name)
     end
     handle.TabRef=self
     function handle:IsCollapsed() return section.Collapsed end
-    function handle:Set(value) title=tostring(value);l.Text=string.upper(title) end
+    function handle:Set(value) title=tostring(value);l.Text=w:Translate(w.RTL and title or string.upper(title)) end
     button.Visible=opts.Collapsible~=false
     w:_connect(button.Activated,function() handle:SetCollapsed(not section.Collapsed) end)
     handle:SetCollapsed(section.Collapsed)
@@ -619,20 +728,20 @@ end
 function Tab:CreateLabel(name)
     local row=self:_row(name,42)
     local l=self:_label(row,name,1)
-    return {Set=function(_,s) l.Text=tostring(s) end}
+    return {Set=function(_,s) l.Text=self.Window:Translate(s) end}
 end
 function Tab:CreateParagraph(o)
     local row=self:_row(o.Title or "Info",86)
     local w=self.Window
     local l=w:_text(row,o.Title or "Info",14,"Text",{Position=UDim2.fromOffset(12,8),Size=UDim2.new(1,-24,0,20)})
     local b=w:_text(row,o.Content or "",12,"Muted",{Position=UDim2.fromOffset(12,31),Size=UDim2.new(1,-24,0,48),TextWrapped=true,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
-    return {Set=function(_,v) l.Text=v.Title or l.Text; b.Text=v.Content or b.Text end}
+    return {Set=function(_,v) l.Text=v.Title and w:Translate(v.Title) or l.Text; b.Text=v.Content and w:Translate(v.Content) or b.Text end}
 end
 function Tab:CreateButton(o)
     local w=self.Window; local row=self:_row(o.Name,48)
     local b=w:_button(row,o.Name or "Button",{Position=UDim2.fromOffset(8,6),Size=UDim2.new(1,-16,1,-12)})
     w:_connect(b.Activated,function() safe(o.Callback) end)
-    return {Set=function(_,s) b.Text=tostring(s) end}
+    return {Set=function(_,s) b.Text=w:Translate(s) end}
 end
 function Tab:CreateToggle(o)
     local w=self.Window; local row=self:_row(o.Name,48); self:_label(row,o.Name)
@@ -707,12 +816,14 @@ function Tab:CreateDropdown(o)
     local buttons={}
     local c
     local function render(v)
-        local label=multi and table.concat(v,", ") or v
-        b.Text=(label~="" and label or "Select")..(open and "  ▴" or "  ▾")
+        local display={}
+        if multi then for _,item in ipairs(v) do table.insert(display,w:Translate(item)) end end
+        local label=multi and table.concat(display,w.RTL and "، " or ", ") or w:Translate(v)
+        b.Text=(label~="" and label or w:Translate("Select"))..(open and "  ▴" or "  ▾")
         for option,button in pairs(buttons) do
             local selected=multi and table.find(v,option)~=nil or (not multi and v==option)
             button.TextColor3=selected and w.Theme.Accent or w.Theme.Text
-            button.Text=(selected and "✓  " or "")..option
+            button.Text=(selected and "✓  " or "")..w:Translate(option)
         end
     end
     c=self:_control(o,normalize(o.CurrentOption or (multi and {} or options[1] or "")),normalize,render,o.Callback)
@@ -753,12 +864,17 @@ end
 function Tab:CreateInput(o)
     local w=self.Window; local row=self:_row(o.Name,56); self:_label(row,o.Name,0.4)
     local b=new("TextBox",row,{Position=UDim2.new(0.4,0,0,9),Size=UDim2.new(0.6,-10,0,37),BorderSizePixel=0,
-        Text="",PlaceholderText=o.PlaceholderText or "Enter text",TextSize=13,Font=Enum.Font.Gotham,ClearTextOnFocus=false})
+        Text="",PlaceholderText=w:Translate(o.PlaceholderText or "Enter text"),TextSize=13,Font=Enum.Font.Gotham,ClearTextOnFocus=false})
     corner(b,7); w:_track(b,"BackgroundColor3","Control"); w:_track(b,"TextColor3","Text"); w:_track(b,"PlaceholderColor3","Muted")
+    w:_textDirection(b)
+    if w.RTL then b.TextXAlignment=Enum.TextXAlignment.Right end
     local c=self:_control(o,tostring(o.CurrentValue or ""),function(v)
         if type(v)=="string" then
             if o.NumbersOnly and v~="" and tonumber(v)==nil then return nil end
-            return string.sub(v,1,o.MaxLength or 500)
+            local limit=math.max(0,math.floor(tonumber(o.MaxLength) or 500))
+            local ok,index=pcall(utf8.offset,v,limit+1)
+            if ok then return index and string.sub(v,1,index-1) or v end
+            return nil
         end
     end,function(v) b.Text=v end,o.Callback)
     w:_connect(b.FocusLost,function(enter)
@@ -782,7 +898,7 @@ function Tab:CreateKeybind(o)
             return
         end
         if w.Capture then w.Capture(nil) end
-        b.Text="Press a key..."
+        b.Text=w:Translate("Press a key...")
         w.Capture=function(key)
             w.Capture=nil
             if key and key~=Enum.KeyCode.Escape then c:Set(key) else b.Text=c.Value end
@@ -906,6 +1022,7 @@ function Window:CreateSettingsTab(name)
     if self.IsMobile then
         tab:CreateToggle({Name="Floating button",CurrentValue=self.Floating.Visible,Callback=function(value) self:SetFloatingButton(value) end})
     end
+    tab:CreateToggle({Name="Animations",CurrentValue=self.Animations,Callback=function(v) self:SetAnimations(v) end})
     tab:CreateButton({Name="Hide menu",Callback=function() self:Hide() end})
     return tab
 end
@@ -926,7 +1043,7 @@ function Window:_showKeyGate(settings)
     local card=self:_box(overlay,"Panel",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.new(0.85,0,0,185),ZIndex=61});corner(card,10)
     self:_text(card,settings.Title or "Access key",18,"Accent",{Position=UDim2.fromOffset(14,10),Size=UDim2.new(1,-28,0,28),ZIndex=62})
     self:_text(card,settings.Note or settings.Subtitle or "Enter your key to open this UI.",12,"Muted",{Position=UDim2.fromOffset(14,43),Size=UDim2.new(1,-28,0,32),TextWrapped=true,ZIndex=62})
-    local input=new("TextBox",card,{Position=UDim2.fromOffset(14,81),Size=UDim2.new(1,-28,0,36),Text="",PlaceholderText="Key",ClearTextOnFocus=false,BorderSizePixel=0,Font=Enum.Font.Gotham,TextSize=14,ZIndex=62})
+    local input=new("TextBox",card,{Position=UDim2.fromOffset(14,81),Size=UDim2.new(1,-28,0,36),Text="",PlaceholderText=self:Translate("Key"),ClearTextOnFocus=false,BorderSizePixel=0,Font=Enum.Font.Gotham,TextSize=14,ZIndex=62})
     corner(input,6);self:_track(input,"TextColor3","Text");self:_track(input,"BackgroundColor3","Control");self:_track(input,"PlaceholderColor3","Muted")
     local submit=self:_button(card,"Unlock",{Position=UDim2.fromOffset(14,126),Size=UDim2.new(1,-28,0,40),ZIndex=62},"Accent")
     local function check()
@@ -977,8 +1094,8 @@ end
 function Tab:Select() self.Window:_select(self) end
 function Tab:SetName(name)
     self.Name=tostring(name)
-    self.Button.Text=self.Name
-    if self.Window.ActiveTab==self then self.Window.PageTitle.Text=self.Name end
+    self.Button.Text=self.Window:Translate(self.Name)
+    if self.Window.ActiveTab==self then self.Window.PageTitle.Text=self.Window:Translate(self.Name) end
 end
 
 local function decorate(tab,c,entry,options,connections,refreshers)
@@ -991,7 +1108,7 @@ local function decorate(tab,c,entry,options,connections,refreshers)
     local lock=w:_button(frame,"Locked",{Size=UDim2.fromScale(1,1),ZIndex=40,BackgroundTransparency=0.16,Visible=false},"Panel")
     function c:Lock(message)
         self.Locked=true
-        lock.Text=tostring(message or "Locked")
+        lock.Text=w:Translate(message or "Locked")
         lock.Visible=true
         if self.Release then self.Release() end
         return self
@@ -1084,7 +1201,12 @@ function Library:CreateWindow(o)
     end
     local initialProfile=config.ProfileName or config.FileName or "Default"
     assert(validName(initialProfile),"Invalid ProfileName or FileName")
-    local w=setmetatable({Config=config,AutoSave=config.AutoSave~=false,AutoLoad=config.AutoLoad~=false,ActiveProfile=initialProfile,
+    local language=tostring(o.Language or "en"):lower()
+    if language=="arabic" or language=="العربية" or language:match("^ar[%-%_]") then language="ar" end
+    local w=setmetatable({Language=language,RTL=o.RTL==true or (o.RTL~=false and language=="ar"),
+        Translations=type(o.Translations)=="table" and o.Translations or {},
+        Animations=o.Animations~=false,AnimationDuration=math.clamp(tonumber(o.AnimationDuration) or 0.14,0.05,0.3),
+        MenuVisible=true,VisibilityRevision=0,Config=config,AutoSave=config.AutoSave~=false,AutoLoad=config.AutoLoad~=false,ActiveProfile=initialProfile,
         Profiles={},Flags={},Connections={},Styled={},Refreshers={},Tabs={},SaveRevision=0,Theme=table.clone(self.Themes.Dark),StorageWarning=storageWarning},Window)
     if type(o.Theme)=="string" and self.Themes[o.Theme] then w.Theme=table.clone(self.Themes[o.Theme]) end
     if type(o.Theme)=="table" then for k,v in pairs(o.Theme) do if typeof(v)=="Color3" then w.Theme[k]=v end end end
@@ -1141,6 +1263,7 @@ function Library:CreateWindow(o)
     end
     local root=w:_box(gui,"Background",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(680,460),ClipsDescendants=true})
     w.Root=root; corner(root,13)
+    w.WindowScale=new("UIScale",root,{Scale=1})
     local stroke=new("UIStroke",root,{Thickness=1}); w:_track(stroke,"Color","Border")
     local header=w:_box(root,"Sidebar",{Size=UDim2.new(1,0,0,48)})
     local logo=w:_box(header,"Accent",{Position=UDim2.fromOffset(13,14),Size=UDim2.fromOffset(5,20)}); corner(logo,3)
@@ -1156,24 +1279,61 @@ function Library:CreateWindow(o)
     local navFooter=w:_text(side,"CLARK  /  "..self.Version,10,"Muted",{Position=UDim2.new(0,12,1,-30),Size=UDim2.new(1,-20,0,24)})
     local main=w:_box(root,nil,{Position=UDim2.fromOffset(168,58),Size=UDim2.new(1,-180,1,-70)})
     w.PageTitle=w:_text(main,"",18,"Text",{Size=UDim2.new(0.48,0,0,36),Font=Enum.Font.GothamBold})
-    local search=new("TextBox",main,{Position=UDim2.new(0.50,0,0,1),Size=UDim2.new(0.5,-2,0,34),Text="",PlaceholderText="Search controls",TextSize=12,ClearTextOnFocus=false,Font=Enum.Font.Gotham,BorderSizePixel=0})
+    local search=new("TextBox",main,{Position=UDim2.new(0.50,0,0,1),Size=UDim2.new(0.5,-2,0,34),Text="",PlaceholderText=w:Translate("Search controls"),TextSize=12,ClearTextOnFocus=false,Font=Enum.Font.Gotham,BorderSizePixel=0})
     corner(search,7); w:_track(search,"TextColor3","Text"); w:_track(search,"PlaceholderColor3","Muted"); w:_track(search,"BackgroundColor3","Control")
     w.Search=search
+    w:_textDirection(search)
+    if w.RTL then
+        search.TextXAlignment=Enum.TextXAlignment.Right
+        search.Position=UDim2.fromOffset(0,1)
+        w.PageTitle.Position=UDim2.new(0.52,0,0,0)
+        w.PageTitle.TextXAlignment=Enum.TextXAlignment.Right
+    end
     w.Content=w:_box(main,nil,{Position=UDim2.fromOffset(0,42),Size=UDim2.new(1,0,1,-42)})
     w:_connect(search:GetPropertyChangedSignal("Text"),function()
         if not w.ActiveTab then return end
         w.ActiveTab:_reflow()
     end)
-    local floating=w:_button(gui,"UI",{AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,8,1,-8),Size=UDim2.fromOffset(48,44)},"Accent")
+    local floating=w:_button(gui,"UI",{AnchorPoint=Vector2.new(0,0),Position=UDim2.new(0,8,1,-52),Size=UDim2.fromOffset(48,44)},"Accent")
     floating.ZIndex=10
     -- Touch-only clients get the floating control. Desktop clients use the menu hotkey.
     w.IsMobile=UIS.TouchEnabled==true and UIS.KeyboardEnabled~=true
     w.Floating=floating
+    w.FloatingPosition={X=0,Y=1}
+    if o.FloatingPosition then w:SetFloatingPosition(o.FloatingPosition) else w:_positionFloating() end
     w:SetFloatingButton(o.FloatingButton~=false)
-    w:_connect(floating.Activated,function() w:Toggle() end)
+    local floatInput,originX,originY,startX,startY
+    local didDrag=false
+    local suppressTapUntil=0
+    w:_connect(floating.Activated,function()
+        if not didDrag and os.clock()>=suppressTapUntil then w:Toggle() end
+    end)
+    if w.IsMobile and o.FloatingDraggable~=false then
+        w:_connect(floating.InputBegan,function(i)
+            if floatInput or i.UserInputType~=Enum.UserInputType.Touch then return end
+            floatInput=i
+            didDrag=false
+            startX,startY=i.Position.X,i.Position.Y
+            originX,originY=w:GetFloatingPosition()
+        end)
+        w:_connect(UIS.InputChanged,function(i)
+            if i~=floatInput then return end
+            local dx,dy=i.Position.X-startX,i.Position.Y-startY
+            if not didDrag and math.abs(dx)<6 and math.abs(dy)<6 then return end
+            didDrag=true
+            local maxX,maxY=w:_floatingBounds()
+            w:SetFloatingPosition(originX+dx/maxX,originY+dy/maxY)
+        end)
+        w:_connect(UIS.InputEnded,function(i)
+            if i~=floatInput then return end
+            if didDrag then suppressTapUntil=os.clock()+0.18 end
+            floatInput=nil
+            didDrag=false
+        end)
+    end
     w.Notices=w:_box(gui,nil,{AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-12,1,-12),Size=UDim2.fromOffset(260,240)})
     local nl=layout(w.Notices,6); nl.VerticalAlignment=Enum.VerticalAlignment.Bottom
-    floating.Text="UI"
+    floating.Text=w:Translate("UI")
     w:_connect(UIS.InputBegan,function(i,processed)
         if w.Capture and i.UserInputType==Enum.UserInputType.Keyboard and i.KeyCode~=Enum.KeyCode.Unknown then
             w.CaptureConsumed=true
@@ -1194,6 +1354,7 @@ function Library:CreateWindow(o)
         navTitle.Visible=not w.Compact
         navFooter.Visible=not w.Compact
         if w.Compact then
+            side.Position=UDim2.fromOffset(0,48)
             side.Size=UDim2.new(1,0,0,46)
             w.Nav.Position=UDim2.fromOffset(8,4)
             w.Nav.Size=UDim2.new(1,-16,0,40)
@@ -1204,18 +1365,20 @@ function Library:CreateWindow(o)
             main.Size=UDim2.new(1,-16,1,-110)
         else
             side.Size=UDim2.new(0,156,1,-48)
+            side.Position=w.RTL and UDim2.new(1,-156,0,48) or UDim2.fromOffset(0,48)
             w.Nav.Position=UDim2.fromOffset(8,34)
             w.Nav.Size=UDim2.new(1,-16,1,-68)
             w.Nav.ScrollingDirection=Enum.ScrollingDirection.Y
             w.Nav.AutomaticCanvasSize=Enum.AutomaticSize.Y
             navLayout.FillDirection=Enum.FillDirection.Vertical
-            main.Position=UDim2.fromOffset(164,56)
+            main.Position=UDim2.fromOffset(w.RTL and 8 or 164,56)
             main.Size=UDim2.new(1,-173,1,-66)
         end
         w.Nav.CanvasPosition=Vector2.zero
         for _,tab in ipairs(w.Tabs) do tab.Button.Size=w.Compact and UDim2.fromOffset(106,36) or UDim2.new(1,0,0,38) end
         w.Notices.Size=UDim2.fromOffset(math.min(260,viewport.X-24),240)
         root.Position=UDim2.fromScale(0.5,0.5)
+        w:_positionFloating()
     end
     if Workspace.CurrentCamera then w:_connect(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"),resize) end
     w:_connect(Workspace:GetPropertyChangedSignal("CurrentCamera"),function()
