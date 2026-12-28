@@ -1,4 +1,4 @@
--- Clark UI 3.3 | Standalone Luau UI
+-- Clark UI 3.3.1 | Standalone Luau UI
 -- Load with loadstring(source)() or use as a ModuleScript.
 -- Local configuration files use optional host-provided filesystem functions.
 -- No networking, external libraries, or server script required for local storage.
@@ -9,7 +9,7 @@ local Http = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
 local GuiService = game:GetService("GuiService")
 
-local Library = { Version = "3.3.0", Windows = {}, Themes = {} }
+local Library = { Version = "3.3.1", Windows = {}, Themes = {} }
 Library.Themes.Dark = {
     Background = Color3.fromRGB(16,16,22), Sidebar = Color3.fromRGB(21,20,29),
     Panel = Color3.fromRGB(27,26,36), Control = Color3.fromRGB(38,36,49),
@@ -70,7 +70,7 @@ local function new(class, parent, props)
     obj.Parent = parent
     return obj
 end
-local function corner(obj, n) new("UICorner",obj,{CornerRadius=UDim.new(0,n or 8)}) end
+local function corner(obj, n) return new("UICorner",obj,{CornerRadius=UDim.new(0,n or 8)}) end
 local function pad(obj,n)
     new("UIPadding",obj,{PaddingTop=UDim.new(0,n),PaddingBottom=UDim.new(0,n),PaddingLeft=UDim.new(0,n),PaddingRight=UDim.new(0,n)})
 end
@@ -1028,7 +1028,8 @@ function Window:CreateSettingsTab(name)
 end
 function Window:_showLoading(o)
     if not o.LoadingTitle and not o.LoadingSubtitle then return end
-    local overlay=self:_box(self.Root,"Background",{Size=UDim2.fromScale(1,1),ZIndex=80,Active=true})
+    local overlay=self:_box(self.Root,"Background",{Position=UDim2.fromOffset(1,1),Size=UDim2.new(1,-2,1,-2),ZIndex=80,Active=true})
+    corner(overlay,math.max(0,(self.CornerRadius or 16)-1))
     self:_text(overlay,o.LoadingTitle or "Loading",22,"Accent",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.44),Size=UDim2.new(1,-24,0,32),TextXAlignment=Enum.TextXAlignment.Center,ZIndex=81})
     self:_text(overlay,o.LoadingSubtitle or "",13,"Muted",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.56),Size=UDim2.new(1,-24,0,28),TextXAlignment=Enum.TextXAlignment.Center,ZIndex=81})
     task.delay(math.clamp(tonumber(o.LoadingDuration) or 0.8,0.1,10),function() if overlay.Parent then overlay:Destroy() end end)
@@ -1039,7 +1040,8 @@ function Window:_showKeyGate(settings)
     if type(keys)=="string" then keys={keys} end
     assert(type(keys)=="table" and #keys>0,"KeySystem requires local KeySettings.Key")
     self.GateLocked=true
-    local overlay=self:_box(self.Root,"Background",{Size=UDim2.fromScale(1,1),ZIndex=60,Active=true})
+    local overlay=self:_box(self.Root,"Background",{Position=UDim2.fromOffset(1,1),Size=UDim2.new(1,-2,1,-2),ZIndex=60,Active=true})
+    corner(overlay,math.max(0,(self.CornerRadius or 16)-1))
     local card=self:_box(overlay,"Panel",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.new(0.85,0,0,185),ZIndex=61});corner(card,10)
     self:_text(card,settings.Title or "Access key",18,"Accent",{Position=UDim2.fromOffset(14,10),Size=UDim2.new(1,-28,0,28),ZIndex=62})
     self:_text(card,settings.Note or settings.Subtitle or "Enter your key to open this UI.",12,"Muted",{Position=UDim2.fromOffset(14,43),Size=UDim2.new(1,-28,0,32),TextWrapped=true,ZIndex=62})
@@ -1262,17 +1264,30 @@ function Library:CreateWindow(o)
         end)
     end
     local root=w:_box(gui,"Background",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(680,460),ClipsDescendants=true})
-    w.Root=root; corner(root,13)
+    local radius=math.clamp(math.floor(tonumber(o.WindowCornerRadius) or 16),0,20)
+    w.CornerRadius=radius
+    w.Root=root; corner(root,radius)
     w.WindowScale=new("UIScale",root,{Scale=1})
     local stroke=new("UIStroke",root,{Thickness=1}); w:_track(stroke,"Color","Border")
-    local header=w:_box(root,"Sidebar",{Size=UDim2.new(1,0,0,48)})
+    -- UICorner does not mask a Frame's descendants. Round the exposed edges
+    -- of the actual header and sidebar, with a 1px inset for the outer outline.
+    local innerRadius=math.max(0,radius-1)
+    local header=w:_box(root,"Sidebar",{Name="Header",Position=UDim2.fromOffset(1,1),Size=UDim2.new(1,-2,0,47)})
+    corner(header,innerRadius)
+    -- Square only the inner bottom edge; the top corners stay rounded.
+    w:_box(header,"Sidebar",{Name="HeaderInnerEdge",Position=UDim2.new(0,0,1,-innerRadius),Size=UDim2.new(1,0,0,innerRadius),Active=false})
     local logo=w:_box(header,"Accent",{Position=UDim2.fromOffset(13,14),Size=UDim2.fromOffset(5,20)}); corner(logo,3)
     w.Title=w:_text(header,o.Name or o.name or "Clark UI",17,"Text",{Position=UDim2.fromOffset(27,0),Size=UDim2.new(1,-122,1,0),Font=Enum.Font.GothamBold})
     local min=w:_button(header,"—",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-48,0.5,0),Size=UDim2.fromOffset(36,32)})
     local close=w:_button(header,"×",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-8,0.5,0),Size=UDim2.fromOffset(36,32)})
     w:_connect(min.Activated,function() w:SetVisible(false) end)
     w:_connect(close.Activated,function() w:SetVisible(false) end)
-    local side=w:_box(root,"Sidebar",{Position=UDim2.fromOffset(0,48),Size=UDim2.new(0,156,1,-48)})
+    local side=w:_box(root,"Sidebar",{Name="Sidebar",Position=UDim2.fromOffset(1,48),Size=UDim2.new(0,155,1,-49)})
+    local sideCorner=corner(side,innerRadius)
+    local sideTopFill=w:_box(side,"Sidebar",{Name="SidebarTopEdge",Size=UDim2.new(1,0,0,innerRadius),Active=false})
+    local sideInnerFill=w:_box(side,"Sidebar",{Name="SidebarInnerEdge",
+        Position=w.RTL and UDim2.fromOffset(0,0) or UDim2.new(1,-innerRadius,0,0),
+        Size=UDim2.new(0,innerRadius,1,0),Active=false})
     local navTitle=w:_text(side,"NAVIGATION",10,"Muted",{Position=UDim2.fromOffset(12,5),Size=UDim2.new(1,-24,0,25)})
     w.Nav=scrolling(side,{Position=UDim2.fromOffset(8,34),Size=UDim2.new(1,-16,1,-68)})
     local navLayout=layout(w.Nav,4)
@@ -1354,8 +1369,11 @@ function Library:CreateWindow(o)
         navTitle.Visible=not w.Compact
         navFooter.Visible=not w.Compact
         if w.Compact then
-            side.Position=UDim2.fromOffset(0,48)
-            side.Size=UDim2.new(1,0,0,46)
+            side.Position=UDim2.fromOffset(1,48)
+            side.Size=UDim2.new(1,-2,0,46)
+            sideCorner.CornerRadius=UDim.new(0,0)
+            sideTopFill.Visible=false
+            sideInnerFill.Visible=false
             w.Nav.Position=UDim2.fromOffset(8,4)
             w.Nav.Size=UDim2.new(1,-16,0,40)
             w.Nav.ScrollingDirection=Enum.ScrollingDirection.X
@@ -1364,8 +1382,11 @@ function Library:CreateWindow(o)
             main.Position=UDim2.fromOffset(8,100)
             main.Size=UDim2.new(1,-16,1,-110)
         else
-            side.Size=UDim2.new(0,156,1,-48)
-            side.Position=w.RTL and UDim2.new(1,-156,0,48) or UDim2.fromOffset(0,48)
+            side.Size=UDim2.new(0,155,1,-49)
+            side.Position=w.RTL and UDim2.new(1,-156,0,48) or UDim2.fromOffset(1,48)
+            sideCorner.CornerRadius=UDim.new(0,innerRadius)
+            sideTopFill.Visible=true
+            sideInnerFill.Visible=true
             w.Nav.Position=UDim2.fromOffset(8,34)
             w.Nav.Size=UDim2.new(1,-16,1,-68)
             w.Nav.ScrollingDirection=Enum.ScrollingDirection.Y
